@@ -287,8 +287,8 @@ const BLOCKS = (() => { const k = secKey("Ortak veri blokları"), out = {};
 function kbFor(r, text){
   const sel = (r.selectedTemplates||[]).filter(t => SECT[t]);
   let parts = [], mode = "seçilen";
+  const want = new Set(sel);
   if (sel.length){
-    const want = new Set(sel);
     if (sel.some(t => t.startsWith("360°"))){ const k = secKey("ABDOMİNOPLASTİ"); if (k) want.add(k); }
     if (sel.some(t => t.startsWith("KABURGA")) && !sel.some(t => /RİNOPLASTİ/.test(t) && !t.startsWith("KABURGA"))){ const k = secKey("RİNOPLASTİ"); if (k) want.add(k); }
     parts = [...want].map(t => SECT[t]);
@@ -301,7 +301,7 @@ function kbFor(r, text){
   if (BLOCKS.fat && /YAĞ GREFTİ BLOĞU|yağ (enjeksiyon|greft|transfer)|fat (graft|transfer)|lipofilling|BBL/i.test(hay)) blk.push(BLOCKS.fat);
   if (blk.length) out += `\n=== ORTAK VERİ BLOKLARI ===\n${blk.join("\n")}`;
   if (sel.length !== 1){ const k2 = secKey("Standart kombinasyonlar"); out += `\n=== KOMBİNE AMELİYAT (çerçeve yazılmaz; yalnız kombinasyon bilgisi) ===\n${k2?SECT[k2]:""}`; }
-  if (sel.length) out += `\n=== METNİ GÖNDERİLMEYEN DİĞER ŞABLON BAŞLIKLARI ===\n${TITLES.filter(t => !sel.includes(t)).join(" | ")}`;
+  if (sel.length) out += `\n=== METNİ GÖNDERİLMEYEN DİĞER ŞABLON BAŞLIKLARI ===\n${TITLES.filter(t => !want.has(t)).join(" | ")}`;
   return out;
 }
 function parseOut(text){
@@ -322,14 +322,14 @@ function computeMissing(report){
   return out;
 }
 const nums = t => new Set((String(t||"").match(/\d+(?:[.,]\d+)?/g)||[]).map(n => n.replace(",",".").replace(/^0+(?=\d)/,"")));
-function unsourcedNumbers(report, source){
-  const src = nums(source), out = [];
+function unsourcedNumbers(report, source, exclude){
+  const src = nums(source), out = []; for (const x of (exclude||[])) src.delete(x);
   for (const n of nums(report)){ if (src.has(n)) continue; if (n.length < 2) continue; if (!out.includes(n)) out.push(n); }
   return out;
 }
 
 // ---- rule-based post check (independent of the model) ----
-function postCheck(report, checks, source){
+function postCheck(report, checks, source, exclude){
   const out = [...new Set((checks||[]).map(c => String(c).trim()).filter(Boolean))];
   const add = m => { if (!out.includes(m)) out.push(m); };
   const lines = String(report||"").split("\n");
@@ -337,7 +337,7 @@ function postCheck(report, checks, source){
   for (const [re,msg] of watch){ if (lines.some(x => re.test(x) && x.includes("……"))) add(msg); }
   if (/lidoca[iı]ne?[^\n]{0,40}\d+\s*mg|mg\/kg[^\n]{0,30}lidoca/i.test(report)) add("Raporda lidokain dozu geçiyor; tercihinize göre çıkarılmalı");
   if (/approved by the surgeon|read, corrected and approved|İmza\/Kaşe|signature\/stamp/i.test(report)) add("Raporda onay/imza satırı var; tercihinize göre çıkarılmalı");
-  if (source != null){ const u = unsourcedNumbers(report, source); if (u.length) add("Girdide geçmeyen sayılar (hesaplanan toplam değilse kontrol edin): " + u.slice(0,15).join(", ")); }
+  if (source != null){ const u = unsourcedNumbers(report, source, exclude); if (u.length) add("Girdide geçmeyen sayılar (hesaplanan toplam değilse kontrol edin): " + u.slice(0,15).join(", ")); }
   return out;
 }
 
@@ -421,13 +421,16 @@ function applyGap(i, value){
   const g = findGaps(r.report)[i]; if (!g) return;
   const L = $("#gapList"), top = L ? L.scrollTop : 0;
   gapUndo[r.id] = {report: r.report, base: r.baseReport};
-  let report = r.report.slice(0, g.start) + value + r.report.slice(g.end);
-  if (value === "") report = report.replace(/[ \t]+\n/g, "\n").replace(/ {2,}([;,.])/g, "$1");
+  const rl = r.report.split("\n"), li = r.report.slice(0, g.start).split("\n").length - 1, oldLine = rl[li], col0 = g.start - (r.report.lastIndexOf("\n", g.start - 1) + 1);
+  let newLine = oldLine.slice(0, col0) + value + oldLine.slice(col0 + g.text.length);
+  if (value === "") newLine = newLine.replace(/[ \t]+$/, "").replace(/ {2,}([;,.])/g, "$1");
+  const report = rl.map((l, k) => k === li ? newLine : l).join("\n");
   // a tapped gap answer is patient data, not a wording correction: move the baseline with it
   let baseReport = r.baseReport;
-  if (baseReport != null){ const ls = r.report.lastIndexOf("\n", g.start - 1) + 1, le0 = r.report.indexOf("\n", g.end), le = le0 < 0 ? r.report.length : le0, oldLine = r.report.slice(ls, le);
-    const nl = report.indexOf("\n", ls), newLine = report.slice(ls, nl < 0 ? report.length : nl); if (oldLine && baseReport.includes(oldLine)) baseReport = baseReport.replace(oldLine, () => newLine); }
-  clearTimeout(timers.report);
+  if (baseReport != null && oldLine){ const nth = rl.slice(0, li).filter(l => l === oldLine).length, bl = baseReport.split("\n");
+    const hits = bl.map((l, k) => l === oldLine ? k : -1).filter(k => k >= 0), j = hits[nth] ?? hits[0];
+    if (j != null){ bl[j] = newLine; baseReport = bl.join("\n"); } }
+  cancelTimer("report");
   save(r, {report, baseReport: baseReport ?? null, missingFields: computeMissing(report)}).catch(()=>{});
   const L2 = $("#gapList"); if (L2){ L2.scrollTop = top; const n = L2.querySelector(`input[data-gap="${i}"]`) || L2.querySelector("input[data-gap]"); if (n && value !== "" ) n.focus({preventScroll:true}); }
 }
@@ -505,13 +508,14 @@ async function newReport(from){
 
 // debounce text field writes
 const timers = {};
+const cancelTimer = k => { clearTimeout(timers[k]); delete timers[k]; };
+function later(key, fn){ clearTimeout(timers[key]); timers[key] = setTimeout(() => { delete timers[key]; fn(); }, 700); }
 // write pending debounced edits of the open report now (before switching away or generating)
 function flush(){ const r = cur(); let any = false; for (const k in timers){ clearTimeout(timers[k]); delete timers[k]; any = true; } if (r && any && r.status !== "final") save(r, {}).catch(() => {}); }
 function fieldChange(field, value){
   const r = cur(); if (!r || r.status === "final") return;
   r[field] = value;
-  clearTimeout(timers[field]);
-  timers[field] = setTimeout(() => save(cur(), {[field]: cur()[field]}), 700);
+  later(field, () => { const c = reports.find(x => x.id === r.id); if (c) save(c, {[field]: c[field]}); });
 }
 
 const ERR = {
@@ -524,7 +528,8 @@ const ERR = {
   refused: "Claude bu isteği yanıtlamadı. Metni değiştirip tekrar deneyin.",
   empty_completion: "Claude boş yanıt verdi. Tekrar deneyin.",
   section_overrun: "Claude yalnızca seçilen bölümü döndürmedi; rapor değiştirilmedi. “Tüm rapor” seçeneğiyle tekrar deneyin.",
-  report_changed: "Güncelleme sırasında rapor metni değişti; bölüm yerleştirilmedi. Tekrar deneyin.",
+  report_changed: "Güncelleme sırasında rapor metnini değiştirdiniz; düzenlemeniz korundu, Claude'un yanıtı uygulanmadı. Tekrar deneyin.",
+  report_final: "Rapor güncelleme sürerken kesinleşti; kesinleşmiş metin değiştirilmedi. Gerekirse ek not ekleyin.",
 };
 
 function fastMode(){ try { return localStorage.getItem("fastMode") === "1"; } catch { return false; } }
@@ -535,6 +540,7 @@ async function generate(mode, extraText){
   if (mode === "new" && !r.dictation.trim() && !(r.history||"").trim() && !quickText(r)){ errorMsg = "Önce vaka bilgisini yazın."; render(); return; }
   if (mode === "update" && !extra){ errorMsg = "Eklenecek bilgiyi yazın."; render(); return; }
   flush();
+  const base0 = (reports.find(x => x.id === id) || r).report || "";
   const job = jobs[id] = {ctl: new AbortController(), t0: Date.now(), text: ""};
   errorMsg = ""; delete genErr[id]; delete fresh[id]; render();
   const t0 = job.t0, tick = setInterval(() => { const el = $("#elapsed"); if (el && currentId === id) el.textContent = Math.round((Date.now()-t0)/1000) + " sn"; }, 1000);
@@ -556,17 +562,22 @@ async function generate(mode, extraText){
       onText: ({text}) => { const i = text.indexOf("@@"); job.text = i >= 0 ? text.slice(0,i) : text; const el = currentId === id && $("#live"); if (el){ el.hidden = false; el.textContent = job.text; el.scrollTop = el.scrollHeight; } }});
     const d = parseOut(res && res.text);
     if (!d.report) throw {code:"empty_completion"};
+    { const now = reports.find(x => x.id === id);
+      if (now && now.status === "final") throw {code:"report_final"};
+      if (mode === "update" && now && (now.report || "") !== base0) throw {code:"report_changed"}; }
     if (sec){
       const own = new Set(sec.text.split("\n").map(l => l.trim()));
       if (d.report.split("\n").some(l => HEAD_NUM.test(l.trim()) && !own.has(l.trim()))) throw {code:"section_overrun"};
-      const now = reports.find(x => x.id === id); if (!now || now.report !== r.report) throw {code:"report_changed"};
-      const lines = r.report.split("\n"), tail = (sec.text.match(/\n*$/)||[""])[0];
+      const lines = base0.split("\n"), tail = (sec.text.match(/\n*$/)||[""])[0];
       const merged = [...lines.slice(0, sec.start), ...(d.report.trimEnd() + tail).split("\n"), ...lines.slice(sec.end)].join("\n");
       const clientOld = postCheck(r.report, [], null);
       const keep = (r.surgeonChecks||[]).filter(c => !clientOld.includes(c) && !/^Girdide geçmeyen sayılar/.test(c));
       d.checks = [...keep, ...d.checks]; d.auto = [...new Set([...(r.autoStatements||[]), ...d.auto])]; d.notes = d.notes || r.notes || ""; d.report = merged;
     }
-    const checks = postCheck(d.report, d.checks.filter(c => !/lidok|lidoca/i.test(c)), kb + "\n" + task);
+    const prevFlag = ((r.surgeonChecks||[]).find(c => /^Girdide geçmeyen sayılar/.test(c)) || "").replace(/^[^:]*:\s*/, "").split(/,\s*/).filter(Boolean);
+    const form = task.slice(task.indexOf("=== FORM ALANLARI ==="));
+    const srcText = [r.dictation, extra, form, activeStd(settings.defaults), mode === "update" ? base0 : "", new Date().toLocaleDateString("tr-TR"), ...[r.birthDate, r.surgeryDate].map(dmy)].join("\n");
+    const checks = postCheck(d.report, d.checks.filter(c => !/lidok|lidoca/i.test(c)), srcText, prevFlag);
     if (r.copiedFrom && mode === "new") checks.push(`Kimlik ve özgeçmiş seçimleri ${r.copiedFrom} tarihli önceki rapordan alındı; güncel olduğunu doğrulayın.`);
     if (res.truncated) checks.unshift("Yanıt yarıda kesildi; rapor eksik olabilir. Yeniden oluşturun.");
     const patch = {
@@ -576,6 +587,7 @@ async function generate(mode, extraText){
     if (mode === "update"){ patch.dictation = `${r.dictation}\n\n[Ek bilgi ${fmt(new Date().toISOString())}${sec ? " – bölüm: " + sec.title : ""}]\n${extra}`; if (sec) patch.templatesUsed = r.templatesUsed || []; gapUndo[id] = {report: r.report, base: r.baseReport}; delete drafts[id + ":extra"]; delete ui[id + ":sec"]; }
     delete jobs[id]; clearInterval(tick);
     const latest = reports.find(x => x.id === id); if (!latest){ render(); return; }
+    if (latest.status === "final" || (mode === "update" && (latest.report || "") !== base0)) throw {code: latest.status === "final" ? "report_final" : "report_changed"};
     if (currentId !== id) fresh[id] = true;
     await save(latest, patch);
   } catch(e){
@@ -716,7 +728,7 @@ ${(e.followup||"").trim() || "verilmedi"}`;
 function epiChange(k, v){
   const r = cur(); if (!r) return;
   r.epi = {...(r.epi||{}), [k]: v};
-  clearTimeout(timers.epi); timers.epi = setTimeout(() => { const c = cur(); if (c && c.id === r.id) save(c, {epi: c.epi}); }, 700);
+  later("epi", () => { const c = reports.find(x => x.id === r.id); if (c) save(c, {epi: c.epi}); });
 }
 function epiBlock(r){
   if (!r.report) return "";
@@ -857,7 +869,7 @@ function renderMain(){
     ${busy ? `<div class="status">Beklemeniz gerekmiyor: “+ Yeni rapor” ile ya da listeden başka hastaya geçebilirsiniz. Sayfayı kapatmayın ve bu hastanın formunu değiştirmeyin.</div>` : ""}
     <label class="fastrow"><input type="checkbox" id="fastChk" ${fastMode()?"checked":""}> Hızlı mod <span class="hint">daha kısa düşünür; sonucu daha dikkatli kontrol edin</span></label>
     ${busy?`<pre id="live" class="live" ${jobs[r.id].text ? "" : "hidden"} aria-live="off">${esc(jobs[r.id].text)}</pre>`:""}` : ""}
-    ${(errorMsg || genErr[r.id]) ? `<div class="err" role="alert">${esc(errorMsg || genErr[r.id])}</div>` : ""}
+    ${(errorMsg || (!r.report && genErr[r.id])) ? `<div class="err" role="alert">${esc(errorMsg || genErr[r.id])}</div>` : ""}
   </section>`;
   if (r.report){
     h += `<section class="panel">
@@ -865,7 +877,7 @@ function renderMain(){
       <div class="btns">
         <button class="b" id="copyBtn" type="button">Kopyala</button>
         ${downloads ? `<button class="b" id="txtBtn" type="button">Metin indir</button><button class="b" id="pdfBtn" type="button">PDF indir</button>` : ""}
-        ${!locked ? `<button class="b danger" id="delBtn" type="button">Taslağı sil</button><button class="b primary" id="finBtn" type="button">Kesinleştir</button>` : ""}
+        ${!locked ? `<button class="b danger" id="delBtn" type="button">Taslağı sil</button><button class="b primary" id="finBtn" type="button" ${busy?"disabled title=\"Claude çalışırken kesinleştirilemez\"":""}>Kesinleştir</button>` : ""}
         ${flashMsg ? `<span class="status" role="status">${esc(flashMsg)}</span>` : ""}
       </div>
       ${pendingConfirm === "final" ? `<div class="confirm">Kesinleştirdikten sonra metin değiştirilemez, yalnızca ek not eklenebilir. <button class="b primary" id="finYes" type="button">Kesinleştir</button><button class="b" id="cancelC" type="button">Vazgeç</button></div>` : ""}
@@ -1104,7 +1116,7 @@ async function dateFromPhoto(id, file){
   if (!d){ exifMsg = "Fotoğrafta çekim tarihi bilgisi yok; ameliyat tarihi değiştirilmedi (" + (dmy(r.surgeryDate) || "boş") + ")."; return render(); }
   const prev = r.surgeryDate || "";
   exifMsg = "Ameliyat tarihi fotoğrafın çekim tarihinden alındı: " + dmy(d) + (prev && prev !== d ? " (önceki: " + dmy(prev) + ")" : "") + ". Yanlışsa tarih alanından düzeltin.";
-  clearTimeout(timers.surgeryDate);
+  cancelTimer("surgeryDate");
   await save(r, {surgeryDate: d, dateSrc: "exif"});
 }
 function barcodeBlock(r, locked){
@@ -1480,11 +1492,13 @@ async function readImplant(side, file){
     const d = await sample.json(`Bu fotoğraf bir meme/vücut implantının ÜRÜN ETİKETİDİR (kutu etiketi ya da hasta kartı etiketi). Yalnızca etikette BASILI olan metni oku. Okuyamadığın ya da etikette olmayan alanı boş string bırak; tahmin etme, barkod çizgilerini ya da karekodu çözmeye çalışma. Seri ve lot numaralarını karakter karakter, etiketteki haliyle yaz (0/O, 1/I ayrımına dikkat et; emin değilsen o alanı boş bırak). GS1 gösterimi varsa: (21) ya da SN = seri no, (10) ya da LOT = lot no, (17) ya da kum saati simgesi = son kullanma tarihi, (01) = GTIN; REF = katalog/model numarası. UDI alanına etikette yazılı tam UDI/GS1 dizisini yaz.
 Yalnızca şu JSON nesnesini döndür:
 {"manufacturer": "", "model": "model / stil adı ve REF", "surface": "etikette yazıyorsa: smooth / textured / polyurethane vb.", "shape": "round / anatomical vb.", "fill": "silicone gel / saline vb.", "volume": "yalnız sayı, cc", "profile": "", "baseWidth": "yalnız sayı, cm", "serial": "", "lot": "", "udi": "", "expiry": "YYYY-MM-DD ya da YYYY-MM"}`, {images: file, cache: false, modelTier: "default"});
-    const cur0 = {...(((cur().implants||{})[side])||{})}, filled = [], differ = [];
+    const tgt = reports.find(x => x.id === r.id);
+    if (!tgt || tgt.status === "final" || tgt.report){ impState[key] = {reading:false, msg:"Okuma bitmeden rapor oluşturuldu ya da silindi; alanlar değiştirilmedi."}; return render(); }
+    const cur0 = {...(((tgt.implants||{})[side])||{})}, filled = [], differ = [];
     for (const [k,l] of IMPF){ const val = String((d && d[k]) || "").trim(); if (!val) continue;
       if (!String(cur0[k]||"").trim()){ cur0[k] = val; filled.push(l); } else if (String(cur0[k]).trim() !== val) differ.push(`${l}: etikette “${val}”`); }
     impState[key] = {reading:false, msg: (filled.length ? "Dolduruldu: " + filled.join(", ") + ". " : "Etiketten yeni alan okunamadı. ") + (differ.length ? "Girilen değerden farklı okundu (değiştirilmedi): " + differ.join("; ") + ". " : "") + "Seri ve lot numarasını etiketle karakter karakter karşılaştırın."};
-    await save(cur(), {implants: {...(cur().implants||{}), [side]: cur0}});
+    await save(tgt, {implants: {...(tgt.implants||{}), [side]: cur0}});
   } catch(e){
     impState[key] = {reading:false, msg: ""};
     if (e && e.code === "images_unavailable") imagesOk = false;
@@ -1511,7 +1525,9 @@ Yalnızca şu JSON nesnesini döndür:
     patch.labelRead = new Date().toISOString();
     labelMsg = (filled.length ? "Dolduruldu: " + filled.join(", ") + ". " : "Boş alan doldurulmadı. ") + (differ.length ? "Girilen değerden farklı okundu (değiştirilmedi): " + differ.join("; ") + ". " : "") + "Lütfen etiketle karşılaştırın.";
     reading = false;
-    await save(cur(), patch);
+    const tgt = reports.find(x => x.id === r.id);
+    if (!tgt || tgt.status === "final"){ labelMsg = "Okuma bitmeden rapor kapatıldı ya da kesinleşti; alanlar değiştirilmedi."; return render(); }
+    await save(tgt, patch);
   } catch(e){
     reading = false;
     if (e && e.code === "images_unavailable"){ imagesOk = false; labelMsg = ""; }
@@ -1527,7 +1543,7 @@ document.addEventListener("click", e => {
   if (t.id === "listMore"){ listAll = true; return renderList(); }
   if (t.id === "newBtn") return newReport();
   if (t.id === "newSameBtn"){ const r = cur(); if (r) newReport(r); return; }
-  if (t.dataset.qopt || t.dataset.qreg){ const r = cur(); if (!r || r.status==="final" || r.report) return; const k = t.dataset.qreg ? "lipo.on." + t.dataset.qreg : t.dataset.qk, v = t.dataset.qreg ? "1" : t.dataset.qopt; const q = {...(r.quick||{})}; if (q[k] === v) delete q[k]; else q[k] = v; clearTimeout(timers.quick); return save(r, {quick: q}); }
+  if (t.dataset.qopt || t.dataset.qreg){ const r = cur(); if (!r || r.status==="final" || r.report) return; const k = t.dataset.qreg ? "lipo.on." + t.dataset.qreg : t.dataset.qk, v = t.dataset.qreg ? "1" : t.dataset.qopt; const q = {...(r.quick||{})}; if (q[k] === v) delete q[k]; else q[k] = v; cancelTimer("quick"); return save(r, {quick: q}); }
   if (t.id === "txtBtn") return exportTxt();
   if (t.id === "pdfBtn") return exportPdf();
   if (t.id === "epiGen") return generateEpi();
@@ -1535,7 +1551,7 @@ document.addEventListener("click", e => {
   if (t.id === "epiCopy") return epiCopy();
   if (t.id === "epiPdf") return exportPdf(true);
   if (t.id === "epiTxt"){ const r = cur(); if (r && r.epi && r.epi.text && downloads) saveFile(fileBase(r, "Epikriz") + ".txt", r.epi.text.replace(/\r?\n/g, "\r\n")); return; }
-  if (t.dataset.epilang){ const r = cur(); if (r){ clearTimeout(timers.epi); save(r, {epi: {...(r.epi||{}), lang: t.dataset.epilang}}); } return; }
+  if (t.dataset.epilang){ const r = cur(); if (r){ cancelTimer("epi"); save(r, {epi: {...(r.epi||{}), lang: t.dataset.epilang}}); } return; }
   if (t.dataset.id){ flush(); railOpen = null; setTimeout(toForm, 0); currentId = t.dataset.id; delete fresh[currentId]; errorMsg = ""; exifMsg = ""; labelMsg = ""; pendingConfirm = null; return render(); }
   if (t.dataset.tpl){ const r = cur(); if (!r || r.status==="final") return; const s = r.selectedTemplates.includes(t.dataset.tpl) ? r.selectedTemplates.filter(x=>x!==t.dataset.tpl) : [...r.selectedTemplates, t.dataset.tpl]; const patch = {selectedTemplates:s}; if (!r.icdEdited) patch.icd = autoIcd(s); return save(r, patch); }
   if (t.dataset.icd){ const r = cur(); if (!r || r.status==="final") return; const v = (r.icd||"").trim(); return save(r, {icd: v ? v + "; " + t.dataset.icd : t.dataset.icd, icdEdited: true}); }
@@ -1563,14 +1579,14 @@ document.addEventListener("click", e => {
   if (t.id === "finBtn"){ pendingConfirm = "final"; return render(); }
   if (t.id === "delBtn"){ pendingConfirm = "delete"; return render(); }
   if (t.id === "cancelC"){ pendingConfirm = null; return render(); }
-  if (t.id === "finYes"){ pendingConfirm = null; const r = cur(); return save(r, {status:"final", finalizedAt:new Date().toISOString(), report: r.report}); }
+  if (t.id === "finYes"){ pendingConfirm = null; const r = cur(); if (!r || jobs[r.id]){ flash("Claude çalışırken kesinleştirilemez"); return; } flush(); return save(r, {status:"final", finalizedAt:new Date().toISOString(), report: r.report}); }
   if (t.dataset.stddel){ stdEdit(t.dataset.stddel, (L, i) => L.splice(i, 1)); showSettings(true); return; }
   if (t.dataset.stdaddto){ const inp = t.parentElement.querySelector("input"); if (inp && stdAdd(t.dataset.stdaddto, inp.value)){ if (t.dataset.stdaddto === "__omit") ui["std:__omit"] = true; showSettings(true); } return; }
   if (t.id === "stdNewGrp"){ const sc = $("#stdNewScope").value.trim(), bd = $("#stdNewBody").value; if (sc && stdAdd(sc, bd)) showSettings(true); return; }
   if (t.dataset.gapok){ const inp = document.querySelector(`input[data-gap="${t.dataset.gapok}"]`); const v = inp ? inp.value.trim() : ""; if (v) applyGap(+t.dataset.gapok, v); else if (inp) inp.focus(); return; }
   if (t.dataset.gapdel){ applyGap(+t.dataset.gapdel, ""); return; }
   if (t.dataset.gappick){ const r = cur(); const g = r && findGaps(r.report)[+t.dataset.gappick]; if (g){ const o = g.text.slice(1,-1).split(/\s\/\s/)[+t.dataset.opt]; applyGap(g.i, (o||"").trim()); } return; }
-  if (t.id === "gapUndo"){ const r = cur(); if (r && gapUndo[r.id] != null){ const u = gapUndo[r.id]; delete gapUndo[r.id]; clearTimeout(timers.report); save(r, {report: u.report, baseReport: u.base ?? null, missingFields: computeMissing(u.report)}); } return; }
+  if (t.id === "gapUndo"){ const r = cur(); if (r && gapUndo[r.id] != null){ const u = gapUndo[r.id]; delete gapUndo[r.id]; cancelTimer("report"); save(r, {report: u.report, baseReport: u.base ?? null, missingFields: computeMissing(u.report)}); } return; }
   if (t.dataset.fix){ const r = cur(), fx = r && fixes(r)[+t.dataset.fix]; if (fx){ if (fx.neu) stdAdd(fx.scope, fx.body); else stdAdd("__omit", fx.body); fixSaved[fx.key] = true; showSettings(true); renderMain(); } return; }
   if (t.dataset.fixno){ const r = cur(), fx = r && fixes(r)[+t.dataset.fixno]; if (fx){ fixSaved[fx.key] = true; renderMain(); } return; }
   if (t.id === "impCopy"){ const r = cur(); if (!r || r.report) return; const R = {...(((r.implants||{}).R)||{})}; delete R.serial; delete R.udi; const L = {...R, ...Object.fromEntries(Object.entries(((r.implants||{}).L)||{}).filter(([,v]) => String(v||"").trim()))}; impState[r.id+"L"] = {msg:"Sağ taraftan kopyalandı (seri no ve UDI hariç). Lot ve hacmi sol etiketle karşılaştırın."}; save(r, {implants: {...(r.implants||{}), L}}); return; }
@@ -1579,7 +1595,7 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("input", e => {
   const el = e.target, r = cur();
-  if (el.dataset && el.dataset.stdtxt){ stdEdit(el.dataset.stdtxt, (L, i) => { L[i].body = el.value; }); return; }
+  if (el.dataset && el.dataset.stdtxt){ if (el.value.trim()) stdEdit(el.dataset.stdtxt, (L, i) => { L[i].body = el.value; }); return; }
   if (el.id === "listFilter"){ listFilter = el.value; return renderList(); }
   if (el.id === "tplFilter"){ tplFilter = el.value; return renderMain(); }
   if (!r) return;
@@ -1590,10 +1606,10 @@ document.addEventListener("input", e => {
   if (["weightKg","heightCm","birthDate","surgeryDate"].includes(el.id)){ r[el.id] = el.value; const c = document.getElementById("capScore"); if (c) c.textContent = capriniScore(r).score; const v = document.getElementById("vteBox"); if (v) v.innerHTML = vteHtml(r); }
   if (["patientName","idNumber","birthDate","surgeryDate","patientRef","weightKg","heightCm","history","dictation"].includes(el.id)) return fieldChange(el.id, el.value);
   if (el.id === "reportText" && r.status !== "final") return fieldChange("report", el.value);
-  if (el.id && el.id.startsWith("habit-") && r.status !== "final"){ const k = el.id.slice(6); r.habits = {...(r.habits||{}), [k]: {...((r.habits||{})[k]||{}), detail: el.value}}; clearTimeout(timers.habits); timers.habits = setTimeout(() => save(cur(), {habits: cur().habits}), 700); return; }
+  if (el.id && el.id.startsWith("habit-") && r.status !== "final"){ const k = el.id.slice(6); r.habits = {...(r.habits||{}), [k]: {...((r.habits||{})[k]||{}), detail: el.value}}; later("habits", () => { const c = reports.find(x => x.id === r.id); if (c) save(c, {habits: c.habits}); }); return; }
   if (el.id === "icd" && r.status !== "final"){ r.icdEdited = true; return fieldChange("icd", el.value); }
-  if (el.id && el.id.startsWith("imp-") && !r.report && r.status !== "final"){ const [, s, k] = el.id.split("-"); r.implants = {...(r.implants||{}), [s]: {...(((r.implants||{})[s])||{}), [k]: el.value}}; clearTimeout(timers.implants); timers.implants = setTimeout(() => save(cur(), {implants: cur().implants}), 700); return; }
-  if (el.dataset && el.dataset.q && !r.report && r.status !== "final"){ r.quick = {...(r.quick||{}), [el.dataset.q]: el.value}; const tt = document.getElementById("lipoTot"); if (tt){ const t = lipoTotals(r); tt.textContent = t.inf || t.asp ? `Toplam infiltrat ${t.inf} ml · toplam aspirat ${t.asp} ml` : ""; } clearTimeout(timers.quick); timers.quick = setTimeout(() => save(cur(), {quick: cur().quick}), 700); return; }
+  if (el.id && el.id.startsWith("imp-") && !r.report && r.status !== "final"){ const [, s, k] = el.id.split("-"); r.implants = {...(r.implants||{}), [s]: {...(((r.implants||{})[s])||{}), [k]: el.value}}; later("implants", () => { const c = reports.find(x => x.id === r.id); if (c) save(c, {implants: c.implants}); }); return; }
+  if (el.dataset && el.dataset.q && !r.report && r.status !== "final"){ r.quick = {...(r.quick||{}), [el.dataset.q]: el.value}; const tt = document.getElementById("lipoTot"); if (tt){ const t = lipoTotals(r); tt.textContent = t.inf || t.asp ? `Toplam infiltrat ${t.inf} ml · toplam aspirat ${t.asp} ml` : ""; } later("quick", () => { const c = reports.find(x => x.id === r.id); if (c) save(c, {quick: c.quick}); }); return; }
   if (el.dataset && el.dataset.gap != null) return;
   if (el.id === "extra") drafts[r.id+":extra"] = el.value;
   if (el.id === "addAuthor") drafts[r.id+":author"] = el.value;
@@ -1605,7 +1621,7 @@ document.addEventListener("toggle", e => { const d = e.target; if (d && d.datase
 document.addEventListener("change", e => {
   if (e.target.dataset && e.target.dataset.cap){ const r = cur(); if (!r || r.status==="final" || r.report) return; const set = new Set(r.caprini||[]); e.target.checked ? set.add(e.target.dataset.cap) : set.delete(e.target.dataset.cap); return save(r, {caprini:[...set], capriniOpen:true}); }
   if (e.target.dataset && e.target.dataset.stdon){ stdEdit(e.target.dataset.stdon, (L, i) => { L[i].on = e.target.checked; }); showSettings(true); return; }
-  if (e.target.dataset && e.target.dataset.stdtxt){ showSettings(); return; }
+  if (e.target.dataset && e.target.dataset.stdtxt){ if (!e.target.value.trim()){ stdEdit(e.target.dataset.stdtxt, (L, i) => L.splice(i, 1)); showSettings(true); } else showSettings(); return; }
   if (e.target.id === "fastChk"){ try { localStorage.setItem("fastMode", e.target.checked ? "1" : "0"); } catch {} return; }
   if (/^imp(Cam|File)-[RL]$/.test(e.target.id)){ const f = e.target.files && e.target.files[0]; if (f) readImplant(e.target.id.slice(-1), f); return; }
   if (e.target.id === "labelFile" || e.target.id === "labelCam"){ const r = cur(), f = e.target.files && e.target.files[0]; if (r && f){ if (labelImg[r.id]) URL.revokeObjectURL(labelImg[r.id].url); labelImg[r.id] = {file:f, url:URL.createObjectURL(f)}; labelMsg = ""; exifMsg = ""; render(); dateFromPhoto(r.id, f); } return; } if (e.target.id === "patientRef" || e.target.id === "patientName") renderList(); });
@@ -1633,11 +1649,12 @@ render();
       if (v.exam && typeof v.exam === "object") examCfg = {off: {...(v.exam.off||{})}, add: {...(v.exam.add||{})}};
       if ((v.v||1) >= STD_VER) settings = {defaults: v.defaults||"", omit: v.omit||""};
       else if (v.base){ settings = {defaults: mergeStd(v.defaults, v.base.defaults, STD_DEFAULT.defaults), omit: mergeStd(v.omit, v.base.omit, STD_DEFAULT.omit)}; saveSettings(); }
+      else if (typeof v.defaults === "string" || typeof v.omit === "string"){ settings = {defaults: v.defaults ?? STD_DEFAULT.defaults, omit: v.omit ?? STD_DEFAULT.omit}; saveSettings(); }
       showSettings(); }
     const remote = snap.docs.filter(d => d.id !== "_settings").map(d => ({id: d.id, ...d.data()}));
     // keep in-flight local edits for the open report
     const local = cur();
-    reports = remote.map(x => (local && x.id === local.id && Object.values(timers).length) ? {...x, ...local} : x);
+    reports = remote.map(x => (local && x.id === local.id && Object.keys(timers).length) ? {...x, ...local} : x);
     if (local && !reports.some(x => x.id === local.id)) reports = [local, ...reports];
     if (!currentId && reports[0]) currentId = reports[0].id;
     // avoid clobbering the field being typed in
