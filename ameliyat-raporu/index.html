@@ -196,6 +196,7 @@ details.epi[open]>summary{margin-bottom:4px}
 .epibody{display:flex;flex-direction:column;gap:12px;min-width:0}
 .patbox{background:var(--sunk)}
 .presets{margin-bottom:4px}
+.feeprop{border:1px solid var(--accent);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;background:var(--accent-soft)}
 .termbtn{margin-top:6px;font-size:12px!important;padding:5px 10px!important}
 .termpanel{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px;display:flex;flex-direction:column;gap:6px;background:var(--surface)}
 .termrow{display:flex;gap:8px;align-items:center;font-weight:400;font-size:13px;margin:0}
@@ -229,6 +230,11 @@ details.epi[open]>summary{margin-bottom:4px}
       <details class="std" id="caseBox">
         <summary>Vaka listesi (aylık)</summary>
         <div id="caseList"></div>
+      </details>
+      <details class="std" id="priceBox">
+        <summary>Fiyat listem (hakediş)</summary>
+        <div class="status">Firma vakasında “Hakedişi hesapla” bu listeyi kullanır. Paketleri, tek işlem fiyatlarını ve kuralları (ek işlem %50, extra alan vb.) düz yazıyla, her satıra bir kalem yazın. Liste yalnızca size özel ayarlarda saklanır.</div>
+        <textarea id="priceTA" rows="10" class="mono" spellcheck="false" placeholder="İşlem A = fiyat&#10;İşlem A + İşlem B paketi = fiyat&#10;Ek işlem: %50"></textarea>
       </details>
       <details class="std" id="dictBox">
         <summary>Terim sözlüğüm (Wispr)</summary>
@@ -405,7 +411,7 @@ function stdAdd(scope, body){ body = String(body||"").trim(); if (!body) return 
   queueSettings(); return true; }
 function queueSettings(){ const m = $("#stdMsg"); if (m) m.textContent = "Kaydediliyor…"; clearTimeout(stdT); stdT = setTimeout(saveSettings, 800); }
 async function saveSettings(){ clearTimeout(stdT); stdT = null; const m = $("#stdMsg");
-  try { if (col) await col.doc("_settings").set({createdAt:"0", v: STD_VER, defaults: settings.defaults, omit: settings.omit, base: STD_DEFAULT, exam: examCfg, epiSurgeon, dict: dictText, dictFix: dictFixText, presets: presetList, updatedAt:new Date().toISOString()}); if (m) m.textContent = col ? "Kaydedildi; yeni raporlarda kullanılacak." : "Bu oturum için kaydedildi."; }
+  try { if (col) await col.doc("_settings").set({createdAt:"0", v: STD_VER, defaults: settings.defaults, omit: settings.omit, base: STD_DEFAULT, exam: examCfg, epiSurgeon, dict: dictText, dictFix: dictFixText, presets: presetList, prices: priceText, updatedAt:new Date().toISOString()}); if (m) m.textContent = col ? "Kaydedildi; yeni raporlarda kullanılacak." : "Bu oturum için kaydedildi."; }
   catch(e){ if (m) m.textContent = "Kaydedilemedi: " + (e && e.code || "hata"); } }
 let reports = [];          // from db
 let currentId = null;
@@ -714,6 +720,57 @@ function presetBlock(r){
     ${edit ? `<div class="status">Silmek istediğiniz kalıba dokunun. <button type="button" class="b" data-presetreset="1">Hazır kalıpları geri getir</button></div>` : ""}</div>`;
 }
 
+// ---- firm fee (hakediş): Claude applies the surgeon's own price list; the result is a proposal the surgeon accepts ----
+// The price list lives only in the surgeon's private settings, never in this page's source.
+let priceText = "";
+const feeJobs = {}, feeProp = {};
+const FEE_RULES = `# GÖREV
+Bir estetik cerrahi kliniğinde, bir firma vakası için cerraha ödenecek hakedişi hesaplarsın. Tek kaynak, cerrahın yazdığı FİYAT LİSTESİ VE KURALLAR'dır.
+
+# KURALLAR
+1. Yalnız listedeki fiyatları ve kuralları kullan. Listede olmayan işlem için fiyat uydurma: hesaba katma ve "uyari"ya "<işlem> listede yok" yaz.
+2. Vakanın işlemlerini kapsayan bir paket varsa paketi uygula; paketin kapsamadığı işlemlere listedeki kuralları (ör. ek işlem %50, extra alan) uygula.
+3. Hangi kalemin uygulanacağı açık değilse en olası hesabı yap ve belirsizliği "uyari"ya kısaca yaz.
+4. "hesap" kısa olsun; kalem adı ve tutarıyla, ör.: "Karın germe + 360 lipo + meme dik paketi 650 + üst blefaroplasti %50 60". Para birimi yazma, ondalıkta virgül kullan.
+5. "fee" toplam tutardır (sayı, ondalık ayırıcı nokta). Hiçbir işlem fiyatlanamıyorsa null.
+
+# ÇIKTI
+Yalnızca JSON: {"fee": sayı ya da null, "hesap": "…", "uyari": "… ya da boş"}`;
+function feeInput(r){
+  const regs = LIPO_REG.map(x => x[0]).filter(n => qv(r, "lipo.on." + n)), P = presetList.find(p => p.id === r.presetId);
+  return [
+    "İşlem (takvim adı): " + (calName(r) || "verilmedi"),
+    "Seçilen şablonlar: " + ((r.selectedTemplates || []).map(t => t.split(" (")[0]).join(", ") || "yok"),
+    P ? "Kalıp: " + P.name : "",
+    qv(r, "abdo.type") ? "Abdominoplasti tipi: " + qv(r, "abdo.type") : "",
+    regs.length ? "Liposuction bölgeleri: " + regs.join(", ") : "",
+    String(r.feeHint || "").trim() ? "Fiyatı etkileyen not: " + String(r.feeHint).trim() : "",
+    "Firma: " + (String(r.firm || "").trim() || "verilmedi"),
+  ].filter(Boolean).join("\n");
+}
+async function calcFee(){
+  const r = cur(); if (!r || feeJobs[r.id]) return; const id = r.id;
+  if (!priceText.trim()){ feeProp[id] = {err: "Önce soldaki “Fiyat listem (hakediş)” bölümüne fiyat listenizi yazın."}; return renderMain(); }
+  if (!sample){ feeProp[id] = {err: "Claude bu görünümde kullanılamıyor (sayfayı claude.ai içinde açın)."}; return renderMain(); }
+  flush(); feeJobs[id] = true; delete feeProp[id]; renderMain();
+  try {
+    const d = await sample.json(FEE_RULES + "\n\n=== FİYAT LİSTESİ VE KURALLAR (cerrah yazdı) ===\n" + priceText.trim() + "\n\n=== VAKANIN İŞLEMLERİ ===\n" + feeInput(r), {cache: false, modelTier: "default"});
+    const fee = typeof d.fee === "number" && isFinite(d.fee) ? d.fee : num(d.fee);
+    // every amount the explanation names must come from the list, or be half / one and a half of a listed amount, or the total
+    const listed = nums(priceText), named = [...nums(d.hesap)].filter(n => n.length > 1 && !listed.has(n) && ![...listed].some(x => +x * 0.5 === +n || +x * 1.5 === +n) && +n !== fee);
+    feeProp[id] = {fee: fee == null ? null : Math.round(fee * 100) / 100, hesap: String(d.hesap || "").trim(), warn: [String(d.uyari || "").trim(), named.length ? "Listede geçmeyen tutar: " + named.join(", ") : ""].filter(Boolean).join(" · ")};
+  } catch(e){ feeProp[id] = {err: ERR[e && e.code] || "Hakediş hesaplanamadı. Tekrar deneyin."}; }
+  finally { delete feeJobs[id]; renderMain(); }
+}
+function feeBlock(r){
+  const P = feeProp[r.id], busy = !!feeJobs[r.id];
+  return `<div><label for="caseHint">Fiyatı etkileyen not <span class="hint">ör. HIV+, 2 extra alan, revizyon; hesaba gider</span></label><input id="caseHint" data-case="feeHint" autocomplete="off" value="${esc(r.feeHint || "")}"></div>
+    <div class="btns"><button class="b" type="button" data-feecalc="1" ${busy ? "disabled" : ""}>${busy ? "Hesaplanıyor…" : "Hakedişi hesapla"}</button><span class="status">Fiyat listeniz ve işlem adları Claude'a gider; hasta adı gitmez.</span></div>
+    ${P && P.err ? `<div class="err" role="alert">${esc(P.err)}</div>` : ""}
+    ${P && !P.err ? `<div class="feeprop"><div><b>Önerilen hakediş: ${P.fee == null ? "hesaplanamadı" : esc(feeTr(P.fee)) + " €"}</b></div>${P.hesap ? `<div class="mono">${esc(P.hesap)}</div>` : ""}${P.warn ? `<div class="note">${esc(P.warn)}</div>` : ""}
+      <div class="btns">${P.fee == null ? "" : `<button class="b primary" type="button" data-feeok="1">Uygula</button>`}<button class="b" type="button" data-feeno="1">Vazgeç</button></div></div>` : ""}`;
+}
+
 const DICT_DEFAULT = "blefaroplasti\nüst blefaroplasti\nalt blefaroplasti\nsubsiliyer insizyon\ntranskonjonktival\nkantopeksi\nkantoplasti\nlateral kantotomi\nkantolizis\nMRD1\nMRD2\nlevator fonksiyonu\nlevator aponevrozu\nHering testi\nsnap-back testi\ndistraksiyon testi\nnegatif vektör\nBell fenomeni\nSchirmer testi\nkemozis\nektropiyon\nentropiyon\nlagoftalmus\nskleral show\ntarsal plak\norbital septum\narcus marginalis\nretrobulber hematom\ntear trough\nlid-cheek junction\nSOOF\nROOF\nmalar fat pad\nmalar yastık\nORL\norbital retaining ligament\nMcGregor's patch\nzigomatik ligament\nmasseterik ligament\nmandibular ligament\norta yüz germe\nmidface lift\ntemporal lift\nkaş kaldırma\nendoskopik alın germe\nface lift\nritidektomi\nderin plan face lift\ndeep plane\nSMAS\nSMAS plikasyonu\nSMASektomi\nMACS lift\nplatisma\nplatismaplasti\nboyun germe\nsubmental liposuction\ntemporoparietal fasya\nTPF\nderin temporal fasya\nsüperior temporal septum\nsentinel ven\nfrontal sinir\nfasiyal sinir\nmarjinal mandibular sinir\nbukkal yağ\nbişektomi\nsubperiostal disseksiyon\nsubgaleal\nperiost elevatörü\nrinoplasti\nseptorinoplasti\nrevizyon rinoplasti\nkapalı rinoplasti\naçık rinoplasti\npreservation rinoplasti\nkolumella\ntranskolumellar insizyon\nmarjinal insizyon\ninterkartilajinöz insizyon\nlateral krus\nmedial krus\nmiddle krus\nalar kıkırdak\nüst lateral kıkırdak\nseptum\nseptoplasti\nkaudal septum\nspreader greft\nspreader flep\nkolumellar strut\nseptal extension greft\nalar rim greft\nlateral krural strut\nshield greft\ntip greft\nkostal kıkırdak\nkonka kıkırdağı\ndiced cartilage\nDCF\nhump rezeksiyonu\nosteotomi\nlateral osteotomi\nmedial osteotomi\npiezo\npiezoelektrik cerrahi\nnazal valv\nalar base rezeksiyonu\nWeir eksizyonu\nnazofrontal açı\nnazolabial açı\ntip projeksiyonu\ntip rotasyonu\nsupratip\nradix\nrinion\nnazion\nkonka redüksiyonu\ntürbinat\notoplasti\nMustardé sütürü\nFurnas sütürü\nmentoplasti\ngenioplasti\nçene implantı\nliposuction\nliposakşın\nvaser liposuction\nPAL liposuction\nlazer lipoliz\n360 liposuction\nrevizyon liposuction\nyüksek tanımlı liposuction\nHD lipo\ntümesan infiltrasyon\ntümesan solüsyon\nKlein solüsyonu\nsüperwet teknik\nkanül\naspirasyon\naspirat\nsupranatant\ninfranatant\npinch testi\nJ-Plasma\nRenuvion\nBodyTite\nradyofrekans\nkoltuk altı\naksiller\nbrakioplasti\nkol germe\nuyluk germe\nmedial uyluk germe\nabdominoplasti\nmini abdominoplasti\nfleur-de-lis abdominoplasti\nlipoabdominoplasti\nrektus diastazı\nrektus plikasyonu\numbilikoplasti\ngöbek transpozisyonu\nSkarpa fasyası\nseroma\ndren\nHemovac\nprogresif gerilim sütürü\nbody contouring\nalt vücut germe\nbelt lipektomi\nBBL\nbrazilian butt lift\nyağ grefti\nyağ enjeksiyonu\nlipofilling\nlipotransfer\nnanofat\nmikrofat\nColeman tekniği\ngluteal augmentasyon\ngluteoplasti\nmamoplasti\naugmentasyon mamoplasti\nredüksiyon mamoplasti\nmastopeksi\naugmentasyon mastopeksi\nmeme implantı\nsilikon implant\nanatomik implant\nyuvarlak implant\nsubglandüler\nsubpektoral\nsubfasyal\ndual plan\ninframammarian\ninframammarian katlantı\nperiareolar\ntransaksiller\nwise pattern\nters T\nvertikal mamoplasti\nLejour\nHall-Findlay\nsüperomedial pedikül\ninferior pedikül\nNAC\nmeme başı areola kompleksi\nareola redüksiyonu\nkapsüler kontraktür\nBaker sınıflaması\nkapsülektomi\nkapsülotomi\nBIA-ALCL\njinekomasti\nsubkutan mastektomi\nptozis\nRegnault sınıflaması\nmeme rekonstrüksiyonu\ndoku genişletici\nexpander\nDIEP flep\nTRAM flep\nlatissimus dorsi flep\nADM\naselüler dermal matriks\nlabioplasti\nlabiaplasti\nvajinoplasti\nskar revizyonu\nZ-plasti\nW-plasti\nkeloid\nhipertrofik skar\nlokal flep\nrotasyon flebi\ntranspozisyon flebi\nilerletme flebi\nbilobe flep\nrhomboid flep\ntam kat deri grefti\nkısmi kat deri grefti\nhemostaz\nbipolar koter\nmonopolar koter\nhiyalüronik asit\nbotulinum toksini\nPRP\nintradermal sütür\nsubkütiküler sütür\nVicryl\nVicryl Rapide\nMonocryl\nPDS\nProlene\nEthilon\nStratafix\nQuill\nsteri-strip\nfibrin yapıştırıcı\nTisseel\ntraneksamik asit\nlidokain\nmarkain\nbupivakain\nadrenalin\nsefazolin\nenoksaparin\nCaprini skoru\nderin ven trombozu\npulmoner emboli\nkompresyon korsesi\nvenöz tromboemboli\ngenel anestezi\nsedasyon\nlokal anestezi\npreoperatif\npostoperatif\nintraoperatif\nekimoz\nödem\nhematom\nnekroz\nenfeksiyon\ndehisens\nparestezi";
 // ---- surgeon's term dictionary (from the Wispr Flow list): term check on dictated fields + context for Claude ----
 let dictText = DICT_DEFAULT, dictFixText = "";
@@ -988,6 +1045,7 @@ function caseBlock(r){
       <div><label for="caseFee">Hakediş (€)</label><input id="caseFee" data-case="fee" inputmode="decimal" autocomplete="off" value="${esc(r.fee || "")}"></div><div></div></div>` : ""}
     ${k ? `<div><label for="caseCal">İşlem (takvim) <span class="hint">boşsa şablon adları</span></label><input id="caseCal" data-case="calName" autocomplete="off" placeholder="${esc(procShort(r))}" value="${esc(r.calName || "")}"></div>
       <div><label for="caseNote">${k === "firm" ? "Hesap" : "Not"}</label><input id="caseNote" data-case="feeNote" autocomplete="off" value="${esc(r.feeNote || "")}"></div>` : ""}
+    ${k === "firm" ? feeBlock(r) : ""}
     <div class="status">Bu bilgiler kesinleşmiş raporda da değiştirilebilir; ay sonu listesi soldaki “Vaka listesi” bölümünden alınır.</div>
   </div></details>`;
 }
@@ -1906,6 +1964,9 @@ document.addEventListener("click", e => {
   if (t.dataset.cases) return copyCases(t.dataset.cases);
   if (t.dataset.termscan) return termRun(t.dataset.termscan);
   if (t.dataset.preset) return applyPreset(t.dataset.preset);
+  if (t.dataset.feecalc) return calcFee();
+  if (t.dataset.feeno){ const r = cur(); if (r) delete feeProp[r.id]; return renderMain(); }
+  if (t.dataset.feeok){ const r = cur(), P = r && feeProp[r.id]; if (P && P.fee != null){ delete feeProp[r.id]; flush(); save(r, {fee: String(P.fee), feeNote: P.hesap}); flash("Hakediş yazıldı"); } return; }
   if (t.dataset.presetedit){ ui.presetEdit = !ui.presetEdit; ui.presetSave = false; return renderMain(); }
   if (t.dataset.presetsave){ ui.presetSave = !ui.presetSave; renderMain(); const el = $("#presetName"); if (el) el.focus(); return; }
   if (t.dataset.presetok) return savePreset();
@@ -1963,6 +2024,7 @@ document.addEventListener("input", e => {
   if (el.id === "listFilter"){ listFilter = el.value; return renderList(); }
   if (el.id === "tplFilter"){ tplFilter = el.value; return renderMain(); }
   if (!r) return;
+  if (el.id === "priceTA"){ priceText = el.value; queueSettings(); return; }
   if (el.id === "dictTA"){ dictText = el.value; queueSettings(); showDict(); return; }
   if (el.id === "dictFixTA"){ dictFixText = el.value; queueSettings(); showDict(); return; }
   if (el.id === "epiSurgeon"){ epiSurgeon = el.value; queueSettings(); return; }
@@ -2018,6 +2080,7 @@ render();
       if (typeof v.dict === "string" && document.activeElement?.id !== "dictTA") dictText = v.dict;
       if (typeof v.dictFix === "string" && document.activeElement?.id !== "dictFixTA") dictFixText = v.dictFix;
       showDict();
+      if (typeof v.prices === "string" && document.activeElement?.id !== "priceTA"){ priceText = v.prices; const pt = $("#priceTA"); if (pt) pt.value = priceText; }
       if (Array.isArray(v.presets)) presetList = v.presets.filter(x => x && x.id && x.name && Array.isArray(x.tpls));
       if (typeof v.epiSurgeon === "string" && document.activeElement?.id !== "epiSurgeon") epiSurgeon = v.epiSurgeon;
       if (v.exam && typeof v.exam === "object") examCfg = {off: {...(v.exam.off||{})}, add: {...(v.exam.add||{})}};
