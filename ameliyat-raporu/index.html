@@ -194,6 +194,8 @@ details.epi>summary{cursor:pointer;list-style-position:inside;min-height:32px}
 details.epi>summary h2{display:inline-flex}
 details.epi[open]>summary{margin-bottom:4px}
 .epibody{display:flex;flex-direction:column;gap:12px;min-width:0}
+.patbox{background:var(--sunk)}
+.doclink{font-size:13px;font-weight:600;color:var(--accent);align-self:center}
 </style>
 
 <div class="wrap">
@@ -218,6 +220,10 @@ details.epi[open]>summary{margin-bottom:4px}
         <div id="stdList"></div>
         <div class="status" id="stdMsg" role="status"></div>
         <div class="status">Hastaya özel değerler (implant hacmi, seri no, aspirat, saat, ağırlık) buraya yazılmaz; onlar yalnızca sizin verdiğiniz bilgiyle dolar.</div>
+      </details>
+      <details class="std" id="caseBox">
+        <summary>Vaka listesi (aylık)</summary>
+        <div id="caseList"></div>
       </details>
       <input id="listFilter" type="search" placeholder="Hasta, tarih veya işlem ara…" aria-label="Raporlarda ara" autocomplete="off">
       <div class="list" id="list"></div>
@@ -317,7 +323,10 @@ function computeMissing(report){
   const out = []; let head = "";
   for (const raw of String(report||"").split("\n")){ const l = raw.trim(); if (!l) continue;
     if (/^\d\.\s+[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ &\/\-]+:?$/.test(l)) head = l.replace(/[:\s]+$/,"");
-    if (l.includes("……")){ let lab = l.split(/[:|]/)[0].replace(/^\s*(?:[a-z]\)|\d+\.|[-–•])\s*/i,"").trim(); if (!lab || lab.includes("……")) lab = l.replace(/\s+/g," "); if (lab.length > 70) lab = lab.slice(0,70) + "…";
+    if (l.includes("……")){ const before = l.slice(0, l.indexOf("……"));
+      let lab = (l.includes("|") ? l.split("|")[0] : before.split(/\s{2,}|;|\.\s/).pop()).replace(/^\s*(?:[a-z]\)|\d+\.|[-–•])\s*/i,"").replace(/[\s:=\-–(\[]+$/,"").trim();
+      if (!lab || lab.length < 3) lab = l.split(/[:|]/)[0].replace(/^\s*(?:[a-z]\)|\d+\.|[-–•])\s*/i,"").trim();
+      if (!lab || lab.includes("……")) lab = l.replace(/\s+/g," "); if (lab.length > 70) lab = lab.slice(0,70) + "…";
       const item = (head ? head + " – " : "") + lab; if (!out.includes(item)) out.push(item); } }
   return out;
 }
@@ -584,7 +593,7 @@ async function generate(mode, extraText){
       d.checks = [...keep, ...d.checks]; d.auto = [...new Set([...(r.autoStatements||[]), ...d.auto])]; d.notes = d.notes || r.notes || ""; d.report = merged;
     }
     const prevFlag = r.unsourced || ((r.surgeonChecks||[]).find(c => /^Girdide geçmeyen sayılar/.test(c)) || "").replace(/^[^:]*:\s*/, "").split(/,\s*/).filter(Boolean);
-    const srcText = [r.dictation, extra, form, activeStd(settings.defaults), mode === "update" ? base0 : "", new Date().toLocaleDateString("tr-TR"), ...[r.birthDate, r.surgeryDate].map(dmy)].join("\n");
+    const srcText = [r.dictation, extra, form, activeStd(settings.defaults), KB.skeleton, mode === "update" ? base0 : "", new Date().toLocaleDateString("tr-TR"), ...[r.birthDate, r.surgeryDate].map(dmy)].join("\n");
     const checks = postCheck(d.report, d.checks.filter(c => !/lidok|lidoca/i.test(c)), srcText, prevFlag);
     if (r.copiedFrom && mode === "new") checks.push(`Kimlik ve özgeçmiş seçimleri ${r.copiedFrom} tarihli önceki rapordan alındı; güncel olduğunu doğrulayın.`);
     if (res.truncated) checks.unshift("Yanıt yarıda kesildi; rapor eksik olabilir. Yeniden oluşturun.");
@@ -605,10 +614,10 @@ async function generate(mode, extraText){
   }
 }
 
-async function copy(epi){
-  const r = cur(), t = r && (epi ? r.epi && r.epi.text : fullText(r)); if (!t) return;
-  try { await navigator.clipboard.writeText(t); flash(epi ? "Epikriz kopyalandı" : "Kopyalandı"); }
-  catch { const ta = $(epi ? "#epiText" : "#reportText"); if (ta){ ta.focus(); ta.select(); } flash("Metin seçildi, Ctrl+C ile kopyalayın"); }
+async function copy(kind){
+  const r = cur(), k = kindOf(kind), t = r && DOCK[k].text(r); if (!t) return;
+  try { await navigator.clipboard.writeText(t); flash(DOCK[k].copied); }
+  catch { const ta = $(DOCK[k].ta); if (ta){ ta.focus(); ta.select(); } flash("Metin seçildi, Ctrl+C ile kopyalayın"); }
 }
 function fileBase(r, kind){ const n = (r.patientName || r.patientRef || "rapor").trim().replace(/[\\/:*?"<>|]+/g,"").replace(/\s+/g,"_"); return `${kind || "OpNote"}_${r.surgeryDate || String(r.createdAt||"").slice(0,10)}_${n}${r.status==="final"?"":"_TASLAK"}`; }
 const DL_ERR = {declined:"", rate_limited:"Açık bir indirme penceresi var; onu kapatıp tekrar deneyin.", too_large:"Dosya çok büyük."};
@@ -616,32 +625,220 @@ async function saveFile(filename, data){
   try { await downloads.save({filename, data}); flash("İndirildi: " + filename); }
   catch(e){ const m = e && e.code in DL_ERR ? DL_ERR[e.code] : "İndirilemedi; “Kopyala” ile metni alabilirsiniz."; if (m) flash(m); }
 }
-function exportTxt(epi){ const r = cur(), t = r && (epi ? r.epi && r.epi.text : fullText(r)); if (!t || !downloads) return; return saveFile(fileBase(r, epi ? "Epikriz" : "") + ".txt", t.replace(/\r?\n/g, "\r\n")); }
+function exportTxt(kind){ const r = cur(), k = kindOf(kind), t = r && DOCK[k].text(r); if (!t || !downloads) return; return saveFile(fileBase(r, DOCK[k].file) + ".txt", t.replace(/\r?\n/g, "\r\n")); }
 function loadScript(src){ return new Promise((ok, no) => { const el = document.createElement("script"); el.src = src; el.onload = ok; el.onerror = () => { el.remove(); no(new Error("lib")); }; document.head.appendChild(el); }); }
 const PDF_CDN = "https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/";
-function pdfDoc(r, epi){
+function pdfDoc(r, kind){
+  const k = kindOf(kind), epi = k !== "op";
   const head = /^(\d+\.\s+)?[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ0-9 ,.\/&()\-–:]{3,}$/;
-  const body = (epi ? r.epi.text : fullText(r)).split(/\r?\n/).map(l => {
+  const body = DOCK[k].text(r).split(/\r?\n/).map(l => {
     if (!l.trim()) return {text:" ", fontSize:5};
     if (/^ADDENDUM – /.test(l) || head.test(l.trim())) return {text:l, bold:true, margin:[0,6,0,2]};
     return {text:l, preserveLeadingSpaces:true};
   });
   const who = [r.patientName, r.patientRef].filter(Boolean).join(" · ");
-  const state = epi ? "Discharge summary" : r.status === "final" ? "Finalized " + fmt(r.finalizedAt) : "DRAFT";
-  return {pageSize:"A4", pageMargins:[50,50,50,56], info:{title: epi ? "Discharge summary" : "Operative note"}, defaultStyle:{font:"Roboto", fontSize:9.5, lineHeight:1.2},
+  const state = epi ? DOCK[k].title : r.status === "final" ? "Finalized " + fmt(r.finalizedAt) : "DRAFT";
+  return {pageSize:"A4", pageMargins:[50,50,50,56], info:{title: DOCK[k].title}, defaultStyle:{font:"Roboto", fontSize:9.5, lineHeight:1.2},
     footer:(pg, n) => ({text:`${who}${who?" · ":""}${state} · Page ${pg} / ${n}`, alignment:"center", fontSize:8, color:"#555555", margin:[50,18,50,0]}),
     content:[...(epi || r.status === "final" ? [] : [{text:"DRAFT – NOT FINALIZED", bold:true, color:"#b00020", margin:[0,0,0,8]}]), ...body]};
 }
-async function exportPdf(epi){
-  const r = cur(); if (!r || !downloads || (epi && !(r.epi && r.epi.text))) return;
+async function exportPdf(kind){
+  const r = cur(), k = kindOf(kind); if (!r || !downloads || !DOCK[k].text(r)) return;
   flash("PDF hazırlanıyor…");
   pdfLib = pdfLib || (async () => { if (!window.pdfMake) await loadScript(PDF_CDN + "pdfmake.min.js"); if (!(window.pdfMake && pdfMake.vfs)) await loadScript(PDF_CDN + "vfs_fonts.js"); })();
   try { await pdfLib; } catch { pdfLib = null; flash("PDF aracı yüklenemedi. “Metin indir” kullanılabilir."); return; }
   let blob;
-  try { blob = await new Promise((ok, no) => { try { pdfMake.createPdf(pdfDoc(r, epi)).getBlob(ok); } catch(e){ no(e); } }); }
+  try { blob = await new Promise((ok, no) => { try { pdfMake.createPdf(pdfDoc(r, k)).getBlob(ok); } catch(e){ no(e); } }); }
   catch { flash("PDF oluşturulamadı. “Metin indir” kullanılabilir."); return; }
-  return saveFile(fileBase(r, epi ? "Epikriz" : "") + ".pdf", blob);
+  return saveFile(fileBase(r, DOCK[k].file) + ".pdf", blob);
 }
+// ---- shared runner for the epicrisis and patient-instruction jobs ----
+async function runJob(store, key, rid, content, liveSel, elapsedSel){
+  const job = store[key] = {ctl: new AbortController(), t0: Date.now(), text: ""};
+  render();
+  const tick = setInterval(() => { const el = $(elapsedSel); if (el && currentId === rid) el.textContent = Math.round((Date.now() - job.t0)/1000) + " sn"; }, 1000);
+  try {
+    return await sample([{role:"user", content}], {signal: job.ctl.signal, cache:false, modelTier:"default",
+      onText: ({text}) => { const i = text.indexOf("@@"); job.text = i >= 0 ? text.slice(0,i) : text; const el = currentId === rid && $(liveSel); if (el){ el.hidden = false; el.textContent = job.text; el.scrollTop = el.scrollHeight; } }});
+  } finally { delete store[key]; clearInterval(tick); }
+}
+
+// ---- patient discharge instructions, written from the epicrisis ----
+const patJobs = {}, patErr = {};
+const PAT_LANGS = [["tr","Türkçe"],["en","English"],["ru","Русский"],["de","Deutsch"],["es","Español"],["fr","Français"]];
+const PAT_RULES = `# ROL
+Sen bir plastik cerrahi kliniğinde hastaya verilecek TABURCULUK TALİMATINI yazarsın. Tek kaynak, cerrahın kontrol ettiği epikrizdir. Okuyucu hastadır.
+
+# KURALLAR (kesin)
+1. Yalnızca epikrizde geçen bilgiyi kullan. Epikrizde "……" olan ya da hiç geçmeyen değer burada da "……" kalır. Yeni sayı, tarih, doz, süre, telefon, isim üretme.
+2. İLAÇ ÖNERME. İlaçlar yalnızca epikrizin taburcu ilaçları bölümünden ad, doz, sıklık ve süre aynen korunarak yazılır. Orada ilaç yoksa bölüm "……" kalır. Başka bölümde ilaç adı ya da doz yazılmaz.
+3. Epikrizdeki öneriler, yara bakımı, acil başvuru belirtileri ve kontrol takvimi hastanın anlayacağı sade dille yazılır; epikrizde olmayan öneri ekleme.
+4. Günlük dil, kısa cümleler, hastaya doğrudan hitap. Tıbbi terim gerekiyorsa yanına sade karşılığı. Sonuç vaadi, korkutucu ifade, teşhis yorumu yok.
+5. Ameliyat tekniği ayrıntısı, ölçümler, infiltrasyon, lidokain, ICD kodu, seri/lot numarası yazılmaz. Epikrizde implant varsa yalnızca "implant kartınızı saklayın" ve epikrizde yazılı marka / model / hacim.
+6. Hasta adı ve ameliyat tarihi epikrizde varsa başta yazılır. Tarihler GG.AA.YYYY.
+
+# BİÇİM (talimat dilinde; her başlık kendi satırında, BÜYÜK HARFLE; maddeler "- " ile)
+TABURCULUK TALİMATI (başlığı talimat diline çevir)
+Hasta, ameliyat tarihi, yapılan işlem: bir-iki sade cümle
+İLAÇLARINIZ
+YARA BAKIMI VE BANYO
+KORSE / SÜTYEN / PANSUMAN (epikrizde varsa)
+GÜNLÜK YAŞAM VE HAREKET
+HEMEN BAŞVURMANIZ GEREKEN DURUMLAR
+KONTROL RANDEVUNUZ
+İLETİŞİM: ……
+
+# ÇIKTI
+Düz metin; kod bloğu ve giriş cümlesi yok. Önce talimatın tamamı. Sonra tek başına bir satırda @@KONTROL@@ ve altına "- " ile en çok 6 kısa Türkçe uyarı (ör. reçete yok, kontrol tarihi yok, epikriz ile çelişki).`;
+async function generatePat(){
+  const r = cur(), e = r && r.epi; if (!r || !e || !e.text || patJobs[r.id]) return; const id = r.id;
+  if (!sample){ patErr[id] = "Claude bu görünümde kullanılamıyor (sayfayı claude.ai içinde açın)."; return render(); }
+  flush(); delete patErr[id];
+  const lang = (e.patient && e.patient.lang) || "tr", langName = (PAT_LANGS.find(x => x[0] === lang) || PAT_LANGS[0])[1];
+  const task = `Talimat dili: ${langName}.\n\n=== EPİKRİZ (cerrahın kontrol ettiği metin) ===\n${e.text}`;
+  try {
+    const res = await runJob(patJobs, id, id, PAT_RULES + "\n\n# GÖREV\n" + task, "#patLive", "#patElapsed");
+    const d = parseOut(res && res.text);
+    if (!d.report) throw {code:"empty_completion"};
+    const checks = d.checks.filter(c => !/lidok|lidoca/i.test(c));
+    if (res.truncated) checks.unshift("Yanıt yarıda kesildi; talimat eksik olabilir. Yeniden oluşturun.");
+    const u = unsourcedNumbers(d.report, task + " " + [r.birthDate, r.surgeryDate].map(dmy).join(" "));
+    if (u.length) checks.push("Epikrizde geçmeyen sayılar (kontrol edin): " + u.slice(0,15).join(", "));
+    const latest = reports.find(x => x.id === id); if (!latest){ render(); return; }
+    const le = latest.epi || {};
+    await save(latest, {epi: {...le, patient: {...(le.patient||{}), lang, text: d.report, checks, genAt: new Date().toISOString(), srcHash: strHash(e.text), docUrl: null}}});
+  } catch(err){
+    if (err && err.code !== "cancelled") patErr[id] = ERR[err && err.code] || "Claude'a ulaşılamadı. Tekrar deneyin.";
+    render();
+  }
+}
+function patChange(k, v){
+  const r = cur(); if (!r) return;
+  const e = r.epi || {};
+  r.epi = {...e, patient: {...(e.patient||{}), [k]: v}};
+  laterSave(r, "epi");
+}
+function patBlock(r){
+  const e = r.epi || {}, p = e.patient || {}, busy = !!patJobs[r.id], lang = p.lang || "tr";
+  const stale = p.text && p.srcHash && p.srcHash !== strHash(e.text);
+  return `<section class="panel patbox"><h2 class="sec">Hasta için taburculuk talimatı ${p.text ? `<span class="pill draft">taslak · ${esc(fmt(p.genAt))}</span>` : ""}</h2>
+    <div class="status">Epikrizden, hastanın anlayacağı sade dille yazılır. Epikrizde olmayan bilgi, ilaç ya da öneri eklenmez; klinik telefonunu siz yazın.</div>
+    <div class="qrow"><span class="qlab">Dil</span>${PAT_LANGS.map(([k, n]) => `<button type="button" class="chip" data-patlang="${k}" aria-pressed="${lang === k}" ${busy ? "disabled" : ""}>${n}</button>`).join("")}</div>
+    <div class="btns"><button class="b primary" id="patGen" type="button" ${busy ? "disabled" : ""}>${p.text ? "Talimatı yeniden oluştur" : "Talimat oluştur"}</button>${busy ? `<span class="status">Claude talimatı hazırlıyor…</span><span class="status" id="patElapsed"></span><button class="b" id="patStop" type="button">Durdur</button>` : ""}</div>
+    ${busy ? `<pre id="patLive" class="live" ${patJobs[r.id].text ? "" : "hidden"} aria-live="off">${esc(patJobs[r.id].text)}</pre>` : ""}
+    ${patErr[r.id] ? `<div class="err" role="alert">${esc(patErr[r.id])}</div>` : ""}
+    ${(p.text && !busy) ? `${stale ? `<div class="note">Epikriz talimat oluşturulduktan sonra değişti. Değişikliğin yansıması için yeniden oluşturun.</div>` : ""}
+      ${exportBtns("pat", p.docUrl)}
+      <textarea id="patText" data-pat="text" class="mono report" style="min-height:300px" aria-label="Hasta talimatı metni">${esc(p.text)}</textarea>
+      ${checksHtml(computeMissing(p.text), p.checks || [], "Talimatta boş (“……”) alan kalmadı.")}` : ""}
+  </section>`;
+}
+
+// ---- one place for what each document is: text, title, file prefix ----
+const DOCK = {
+  op:  {text: r => r.report ? fullText(r) : "", title: "Operative note", file: "OpNote", ta: "#reportText", copied: "Kopyalandı"},
+  epi: {text: r => (r.epi && r.epi.text) || "", title: "Discharge summary", file: "Epikriz", ta: "#epiText", copied: "Epikriz kopyalandı"},
+  pat: {text: r => (r.epi && r.epi.patient && r.epi.patient.text) || "", title: "Patient instructions", file: "HastaTalimati", ta: "#patText", copied: "Talimat kopyalandı"},
+};
+const kindOf = k => DOCK[k] ? k : "op";
+function exportBtns(kind, docUrl){
+  const busy = docBusy[(cur()||{}).id + ":" + kind];
+  return `<div class="btns"><button class="b" type="button" data-copy="${kind}">Kopyala</button>${downloads ? `<button class="b" type="button" data-txt="${kind}">Metin indir</button><button class="b" type="button" data-pdf="${kind}">PDF indir</button>` : ""}${mcpNs ? `<button class="b" type="button" data-doc="${kind}" ${busy ? "disabled" : ""}>${busy ? "Belge oluşturuluyor…" : docUrl ? "Yeni Claude Docs belgesi" : "Claude Docs belgesi oluştur"}</button>` : ""}${docUrl && /^https:\/\//.test(docUrl) ? `<a class="doclink" href="${esc(docUrl)}" target="_blank" rel="noopener">Belgeyi aç ↗</a>` : ""}</div>
+    ${docMsg[(cur()||{}).id + ":" + kind] ? `<div class="status" role="status">${esc(docMsg[(cur()||{}).id + ":" + kind])}</div>` : ""}`;
+}
+
+// ---- Claude Docs: the page may create a NEW doc owned by the viewer (mcp "Claude Docs" / batch) ----
+let mcpNs = null;
+const docBusy = {}, docMsg = {};
+function toMarkdown(text){
+  const mdEsc = s => s.replace(/([\\`*_<>|])/g, "\\$1");
+  const lines = String(text||"").split(/\r?\n/).map(l => l.replace(/\s+$/, ""));
+  const out = []; let first = true, prevList = false;
+  for (const raw of lines){
+    const l = raw.trim(); if (!l) continue;
+    let md, list = false;
+    if (first){ md = "# " + mdEsc(l.replace(/^#+\s*/, "")); first = false; }
+    else if (!l.includes("……") && l.length < 80 && (HEAD_NUM.test(l) || HEAD_CAPS.test(l.replace(/:$/, "")))) md = "## " + mdEsc(l.replace(/:$/, ""));
+    else if (/^[-•–]\s+/.test(l)){ md = "- " + mdEsc(l.replace(/^[-•–]\s+/, "")); list = true; }
+    else if (/^\d+[.)]\s+/.test(l)){ md = l.replace(/^(\d+)[.)]\s+(.*)$/, (m, n, rest) => n + ". " + mdEsc(rest)); list = true; }
+    else { const m = /^([^:……]{2,40}):\s+(.+)$/.exec(l); md = m ? "**" + mdEsc(m[1]) + ":** " + mdEsc(m[2]) : mdEsc(l).replace(/^(#+|\d+\.)/, "\\$1"); }
+    out.push((out.length ? (list && prevList ? "\n" : "\n\n") : "") + md); prevList = list;
+  }
+  return out.join("");
+}
+async function makeDoc(kind){
+  const r = cur(); if (!r || !mcpNs) return; const k = kindOf(kind), key = r.id + ":" + k;
+  if (docBusy[key]) return;
+  const text = DOCK[k].text(r); if (!text) return;
+  const markdown = toMarkdown(text);
+  const name = [DOCK[k].title, r.patientName || r.patientRef, dmy(r.surgeryDate)].filter(Boolean).join(" – ").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").slice(0, 200);
+  if (new TextEncoder().encode(markdown).length >= 32000){ docMsg[key] = "Metin Claude Docs için çok uzun (32 KB sınırı). PDF ya da metin olarak indirin."; return render(); }
+  flush(); docBusy[key] = true; delete docMsg[key]; render();
+  try {
+    const res = await mcpNs.callTool("Claude Docs", "batch", {container: {kind: "project", create: {name, doc: {markdown}}}, batch: []});
+    const url = res && res.payload && typeof res.payload.url === "string" ? res.payload.url : null;
+    docMsg[key] = url ? "Belge oluşturuldu." : "Belge oluşturuldu; Claude Docs listenizde bulabilirsiniz.";
+    const latest = reports.find(x => x.id === r.id);
+    if (latest && url){ const e = latest.epi || {}; await save(latest, {epi: k === "pat" ? {...e, patient: {...(e.patient||{}), docUrl: url}} : k === "epi" ? {...e, docUrl: url} : e, ...(k === "op" ? {docUrl: url} : {})}); }
+  } catch(err){
+    const c = err && err.code, sc = err && err.result && err.result.structuredContent;
+    docMsg[key] = c === "approval_required" ? "Belge oluşturmak için izniniz gerekiyor; sayfa claude.ai'de açıkken düğmeye yeniden basınca sorulur."
+      : c === "server_not_connected" || c === "needs_reauth" ? "Claude Docs bağlantısı yok ya da yenilenmeli: claude.ai → Ayarlar → Connectors."
+      : c === "not_in_manifest" ? "Bu sayfa için Claude Docs izni kapalı. Sayfanın izinlerinden açabilirsiniz."
+      : c === "tool_error" && sc && sc.created === false ? "Belge oluşturulmadı: " + String(sc.reason || "bilinmeyen neden")
+      : "Belge oluşmuş olabilir; tekrar basmadan önce Claude Docs listenizi kontrol edin.";
+  } finally { delete docBusy[key]; render(); }
+}
+
+// ---- monthly case list, laid out like the surgeon's "Vaka Listesi" sheet (paste into its tables) ----
+const procShort = r => (r.selectedTemplates||[]).map(t => t.split(" (")[0].split(" – ")[0].toLocaleLowerCase("tr").replace(/ıon\b/g, "ion")).join(", ");
+const calName = r => String(r.calName || "").trim() || procShort(r);
+const caseDate = r => String(r.surgeryDate || r.createdAt || "").slice(0, 10);
+const cell = v => String(v ?? "").replace(/[\t\r\n]+/g, " ").trim();
+const feeTr = v => { const n = num(v); return n == null ? cell(v) : String(Math.round(n * 100) / 100).replace(".", ","); };
+function caseRows(month){
+  const inMonth = reports.filter(r => caseDate(r).slice(0, 7) === month).sort((a, b) => caseDate(a).localeCompare(caseDate(b)));
+  return {
+    firm: inMonth.filter(r => r.caseKind === "firm").map(r => [dmy(caseDate(r)), cell(r.patientName), cell(r.firm), feeTr(r.fee), cell(calName(r)), cell(r.feeNote)]),
+    own: inMonth.filter(r => r.caseKind === "own").map(r => [dmy(caseDate(r)), cell(r.patientName), cell(calName(r)), cell(r.feeNote)]),
+    unmarked: inMonth.filter(r => !r.caseKind).length,
+  };
+}
+const caseMonth = () => ui.caseMonth || new Date().toLocaleDateString("sv").slice(0, 7);
+function showCases(force){
+  const box = $("#caseList"); if (!box || (!force && box.contains(document.activeElement) && document.activeElement.tagName === "INPUT")) return;
+  const m = caseMonth(), c = caseRows(m);
+  const html = `<label for="caseMonth" style="margin-top:8px">Ay</label><input id="caseMonth" type="month" value="${esc(m)}">
+    <div class="status" style="margin-top:6px">Firma vakası: ${c.firm.length} · Kendi vakası: ${c.own.length}${c.unmarked ? ` · <b>${c.unmarked} raporda vaka türü seçilmedi</b> (listeye girmez)` : ""}</div>
+    <div class="btns" style="margin-top:6px"><button class="b" type="button" data-cases="firm" ${c.firm.length ? "" : "disabled"}>Firma satırlarını kopyala</button><button class="b" type="button" data-cases="own" ${c.own.length ? "" : "disabled"}>Kendi vakalarını kopyala</button>${downloads ? `<button class="b" type="button" data-cases="csv" ${c.firm.length + c.own.length ? "" : "disabled"}>CSV indir</button>` : ""}</div>
+    <div class="status" style="margin-top:6px">Kopyalanan satırlar tablonuzdaki sütun sırasındadır (Firma: Tarih, Hasta, Firma, Hakediş, İşlem, Hesap · Kendi: Tarih, Hasta, İşlem, Not). Tablonun ilk boş satırına tıklayıp yapıştırın.</div>
+    <div class="status" id="caseMsg" role="status"></div>`;
+  if (box.dataset.html !== html){ box.innerHTML = html; box.dataset.html = html; }
+}
+async function copyCases(kind){
+  const m = caseMonth(), c = caseRows(m), msg = $("#caseMsg");
+  if (kind === "csv"){
+    const q = v => /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    const rows = [["Tarih","Hasta","Tür","Firma","Hakediş (€)","İşlem (takvim)","Hesap / Not"], ...c.firm.map(x => [x[0], x[1], "Firma", x[2], x[3], x[4], x[5]]), ...c.own.map(x => [x[0], x[1], "Kendi", "", "", x[2], x[3]])];
+    return saveFile(`VakaListesi_${m}.csv`, "﻿" + rows.map(r => r.map(q).join(";")).join("\r\n"));
+  }
+  const t = c[kind].map(r => r.join("\t")).join("\n");
+  try { await navigator.clipboard.writeText(t); if (msg) msg.textContent = `${c[kind].length} satır kopyalandı.`; }
+  catch { if (msg) msg.textContent = "Kopyalanamadı; tarayıcı panoya erişime izin vermedi."; }
+}
+function caseBlock(r){
+  const firms = [...new Set(reports.map(x => String(x.firm || "").trim()).filter(Boolean))];
+  const open = ui[r.id + ":case"] ?? false, k = r.caseKind || "";
+  return `<details class="caprini" data-sec="case" ${open ? "open" : ""}><summary><span>Vaka listesi</span> <span class="hint">${k === "firm" ? "Firma: " + esc(r.firm || "……") : k === "own" ? "Kendi vakam" : "tür seçilmedi"} · Claude'a gönderilmez</span></summary><div class="cap-body">
+    <div class="qrow"><span class="qlab">Vaka türü</span><button type="button" class="chip" data-casekind="own" aria-pressed="${k === "own"}">Kendi vakam</button><button type="button" class="chip" data-casekind="firm" aria-pressed="${k === "firm"}">Firma vakası</button></div>
+    ${k === "firm" ? `<div class="row"><div><label for="caseFirm">Firma</label><input id="caseFirm" data-case="firm" list="firmList" autocomplete="off" value="${esc(r.firm || "")}"><datalist id="firmList">${firms.map(f => `<option value="${esc(f)}">`).join("")}</datalist></div>
+      <div><label for="caseFee">Hakediş (€)</label><input id="caseFee" data-case="fee" inputmode="decimal" autocomplete="off" value="${esc(r.fee || "")}"></div><div></div></div>` : ""}
+    ${k ? `<div><label for="caseCal">İşlem (takvim) <span class="hint">boşsa şablon adları</span></label><input id="caseCal" data-case="calName" autocomplete="off" placeholder="${esc(procShort(r))}" value="${esc(r.calName || "")}"></div>
+      <div><label for="caseNote">${k === "firm" ? "Hesap" : "Not"}</label><input id="caseNote" data-case="feeNote" autocomplete="off" value="${esc(r.feeNote || "")}"></div>` : ""}
+    <div class="status">Bu bilgiler kesinleşmiş raporda da değiştirilebilir; ay sonu listesi soldaki “Vaka listesi” bölümünden alınır.</div>
+  </div></details>`;
+}
+
 // ---- epicrisis (discharge summary) built from the operative note ----
 const epiJobs = {}, epiErr = {};
 let epiSurgeon = "";
@@ -662,7 +859,7 @@ Sen bir plastik, rekonstrüktif ve estetik cerrahi kliniğinin taburculuk epikri
 7. Tarihler GG.AA.YYYY. Sağ/Sol karıştırılmaz.
 8. Dil objektif ve kısa; hastanın da okuyacağı varsayılarak sade. Vaat ve "excellent result" gibi ifade yok. Tıbbi karar verme, endikasyon önerme.
 
-# BİÇİM (bu sırayla, düz metin; başlıkları epikriz diline çevir)
+# BİÇİM (bu sırayla, düz metin; başlıkları epikriz diline çevir; her başlık kendi satırında BÜYÜK HARFLE, alanları "Alan: değer" satırları ve "- " maddeleriyle yaz)
 DISCHARGE SUMMARY (EPICRISIS)
 Patient information: full name; date of birth / age; ID–passport no; file / protocol no; date of admission; date of surgery; date of discharge; responsible surgeon; anaesthesia (rapordan)
 Diagnosis (raporun ön/son tanısı; ICD-10 kodu raporda varsa)
@@ -685,9 +882,7 @@ async function generateEpi(){
   if (!sample){ epiErr[id] = "Claude bu görünümde kullanılamıyor (sayfayı claude.ai içinde açın)."; return render(); }
   flush();
   const e = r.epi || {}, src = fullText(r);
-  const job = epiJobs[id] = {ctl: new AbortController(), t0: Date.now(), text: ""};
-  delete epiErr[id]; ui[id + ":epi"] = true; render();
-  const tick = setInterval(() => { const el = $("#epiElapsed"); if (el && currentId === id) el.textContent = Math.round((Date.now() - job.t0)/1000) + " sn"; }, 1000);
+  delete epiErr[id]; ui[id + ":epi"] = true;
   const age = ageYears(r), admit = epiVal(r, "admit"), discharge = epiVal(r, "discharge");
   const task = `Epikriz dili: ${e.lang === "tr" ? "Türkçe (başlık: EPİKRİZ (TABURCULUK ÖZETİ))" : "İngilizce"}.
 
@@ -715,21 +910,18 @@ ${(e.meds||"").trim() || "verilmedi"}
 === KONTROL RANDEVUSU ===
 ${(e.followup||"").trim() || "verilmedi"}`;
   try {
-    const res = await sample([{role:"user", content: EPI_RULES + "\n\n# GÖREV\n" + task}], {signal: job.ctl.signal, cache:false, modelTier:"default",
-      onText: ({text}) => { const i = text.indexOf("@@"); job.text = i >= 0 ? text.slice(0,i) : text; const el = currentId === id && $("#epiLive"); if (el){ el.hidden = false; el.textContent = job.text; el.scrollTop = el.scrollHeight; } }});
+    const res = await runJob(epiJobs, id, id, EPI_RULES + "\n\n# GÖREV\n" + task, "#epiLive", "#epiElapsed");
     const d = parseOut(res && res.text);
     if (!d.report) throw {code:"empty_completion"};
-    const checks = d.checks.filter(c => !/lidok|lidoca/i.test(c));
+    const checks = d.checks.filter(c => !/lidok|lidoca/i.test(c) && !(r.status !== "final" && /kesinleş/i.test(c)));
     if (r.status !== "final") checks.unshift("Ameliyat raporu henüz kesinleşmedi; rapor değişirse epikrizi yeniden oluşturun.");
     if (res.truncated) checks.unshift("Yanıt yarıda kesildi; epikriz eksik olabilir. Yeniden oluşturun.");
     if (/lidoca[iı]ne?[^\n]{0,40}\d+\s*mg/i.test(d.report)) checks.push("Epikrizde lidokain dozu geçiyor; tercihinize göre çıkarılmalı");
     const u = unsourcedNumbers(d.report, task + " " + new Date().toLocaleDateString("tr-TR") + " " + [r.birthDate, r.surgeryDate, admit, discharge].map(dmy).join(" "));
     if (u.length) checks.push("Girdide geçmeyen sayılar (kontrol edin): " + u.slice(0,15).join(", "));
-    delete epiJobs[id]; clearInterval(tick);
     const latest = reports.find(x => x.id === id); if (!latest){ render(); return; }
-    await save(latest, {epi: {...(latest.epi||{}), admit: (latest.epi||{}).admit ?? admit, discharge: (latest.epi||{}).discharge ?? discharge, text: d.report, missing: computeMissing(d.report), auto: d.auto, checks, genAt: new Date().toISOString(), srcHash: strHash(src)}});
+    await save(latest, {epi: {...(latest.epi||{}), admit: (latest.epi||{}).admit ?? admit, discharge: (latest.epi||{}).discharge ?? discharge, text: d.report, missing: computeMissing(d.report), auto: d.auto, checks, genAt: new Date().toISOString(), srcHash: strHash(src), docUrl: null}});
   } catch(err){
-    delete epiJobs[id]; clearInterval(tick);
     if (err && err.code !== "cancelled") epiErr[id] = ERR[err && err.code] || "Claude'a ulaşılamadı. Tekrar deneyin.";
     render();
   }
@@ -762,10 +954,11 @@ function epiBlock(r){
     ${busy ? `<pre id="epiLive" class="live" ${epiJobs[r.id].text ? "" : "hidden"} aria-live="off">${esc(epiJobs[r.id].text)}</pre>` : ""}
     ${epiErr[r.id] ? `<div class="err" role="alert">${esc(epiErr[r.id])}</div>` : ""}
     ${(e.text && !busy) ? `${stale ? `<div class="note">Ameliyat raporu epikriz oluşturulduktan sonra değişti. Değişikliğin epikrize yansıması için yeniden oluşturun.</div>` : ""}
-      <div class="btns"><button class="b" id="epiCopy" type="button">Kopyala</button>${downloads ? `<button class="b" id="epiTxt" type="button">Metin indir</button><button class="b" id="epiPdf" type="button">PDF indir</button>` : ""}</div>
+      ${exportBtns("epi", e.docUrl)}
       <textarea id="epiText" data-epi="text" class="mono report" style="min-height:380px" aria-label="Epikriz metni">${esc(e.text)}</textarea>
       ${checksHtml(miss, e.checks || [], "Epikrizde boş (“……”) alan kalmadı.")}
-      ${(e.auto||[]).length ? `<section class="panel box auto"><h3>Sizin söylemediğiniz, standart olarak eklenenler (${e.auto.length})</h3><div class="status">Öneri ve kontrol maddeleri işleme göre standart olarak yazıldı. Hastaya vermeden önce kontrol edin, uymayanı metinden silin.</div><ul>${e.auto.map(m => `<li>${esc(m)}</li>`).join("")}</ul></section>` : ""}` : ""}
+      ${(e.auto||[]).length ? `<section class="panel box auto"><h3>Sizin söylemediğiniz, standart olarak eklenenler (${e.auto.length})</h3><div class="status">Öneri ve kontrol maddeleri işleme göre standart olarak yazıldı. Hastaya vermeden önce kontrol edin, uymayanı metinden silin.</div><ul>${e.auto.map(m => `<li>${esc(m)}</li>`).join("")}</ul></section>` : ""}
+      ${patBlock(r)}` : ""}
     </div></details>`;
 }
 let flashMsg = "", flashT;
@@ -858,6 +1051,7 @@ function renderMain(){
       ${(locked || f) ? "" : `<div class="btns" style="margin-top:8px"><button class="b" id="tplAll" type="button">${isOpen(r,"tpl") ? "Yalnız sık kullandıklarım" : `Tüm şablonlar (${TITLES.length})`}</button></div>`}
     </div>
     ${icdBlock(r, locked)}
+    ${caseBlock(r)}
     ${implantBlock(r, locked)}
     ${quickBlock(r, locked)}
     ${examBlock(r, locked)}
@@ -876,11 +1070,12 @@ function renderMain(){
     h += `<section class="panel">
       <h2 class="sec">Rapor <span class="pill ${locked?"final":"draft"}">${locked?"kesinleşti "+fmt(r.finalizedAt):"taslak"}</span></h2>
       <div class="btns">
-        <button class="b" id="copyBtn" type="button">Kopyala</button>
+        <button class="b" id="copyBtn" type="button">Kopyala</button>${mcpNs ? `<button class="b" type="button" data-doc="op" ${docBusy[r.id + ":op"] ? "disabled" : ""}>${docBusy[r.id + ":op"] ? "Belge oluşturuluyor…" : "Claude Docs belgesi"}</button>` : ""}${r.docUrl && /^https:\/\//.test(r.docUrl) ? `<a class="doclink" href="${esc(r.docUrl)}" target="_blank" rel="noopener">Belgeyi aç ↗</a>` : ""}
         ${downloads ? `<button class="b" id="txtBtn" type="button">Metin indir</button><button class="b" id="pdfBtn" type="button">PDF indir</button>` : ""}
         ${!locked ? `<button class="b danger" id="delBtn" type="button">Taslağı sil</button><button class="b primary" id="finBtn" type="button" ${busy?"disabled title=\"Claude çalışırken kesinleştirilemez\"":""}>Kesinleştir</button>` : ""}
         ${flashMsg ? `<span class="status" role="status">${esc(flashMsg)}</span>` : ""}
       </div>
+      ${docMsg[r.id + ":op"] ? `<div class="status" role="status">${esc(docMsg[r.id + ":op"])}</div>` : ""}
       ${pendingConfirm === "final" ? `<div class="confirm">Kesinleştirdikten sonra metin değiştirilemez, yalnızca ek not eklenebilir. <button class="b primary" id="finYes" type="button">Kesinleştir</button><button class="b" id="cancelC" type="button">Vazgeç</button></div>` : ""}
       ${pendingConfirm === "delete" ? `<div class="confirm">Bu taslak kalıcı olarak silinsin mi? <button class="b danger" id="delYes" type="button">Sil</button><button class="b" id="cancelC" type="button">Vazgeç</button></div>` : ""}
       <textarea id="reportText" class="mono report" ${locked?"readonly":""} aria-label="Rapor metni">${esc(r.report)}</textarea>
@@ -910,7 +1105,7 @@ function renderMain(){
   if (active){ const el = document.getElementById(active); if (el){ el.focus(); try { if (sel != null) el.setSelectionRange(sel, sel); } catch {} } }
 }
 
-function render(){ renderList(); renderMain(); railSync(); }
+function render(){ renderList(); renderMain(); railSync(); showCases(); }
 
 // ---- Caprini 2005 ----
 const CAPRINI = [
@@ -1439,7 +1634,7 @@ function quickText(r){
         if (bi){ const R = side("R"), Lf = side("L"); L.push(`${name}: Sağ ${R || "hacim verilmedi"} ; Sol ${Lf || "hacim verilmedi"}`); }
         else L.push(`${name}: ${side("M") || "hacim verilmedi"}`);
       }
-      if (L.length) L.unshift("Çalışılan bölgeler (yalnız bunlar; tabloya yalnız bu satırlar girer):");
+      if (L.length){ L.unshift("Çalışılan bölgeler (yalnız bunlar; tabloya yalnız bu satırlar girer):"); const t = lipoTotals(r); if (t.inf || t.asp) L.push(`TOPLAM (sayfa hesapladı; yalnız girilen değerler): infiltrat ${t.inf || "……"} ml, aspirat ${t.asp || "……"} ml`); }
     } else for (const [k, label, type, x] of c.f){
       if (type === "pair"){ const R = qv(r, `${c.id}.${k}.R`), Lf = qv(r, `${c.id}.${k}.L`); if (R || Lf) L.push(`${label}: Sağ ${R ? R + " " + x : "verilmedi"} / Sol ${Lf ? Lf + " " + x : "verilmedi"}`); }
       else { const v = qv(r, `${c.id}.${k}`); if (v) L.push(`${label}: ${v}${type === "num" ? " " + x : ""}`); }
@@ -1546,9 +1741,15 @@ document.addEventListener("click", e => {
   if (t.id === "pdfBtn") return exportPdf();
   if (t.id === "epiGen") return generateEpi();
   if (t.id === "epiStop"){ const j = epiJobs[currentId]; j && j.ctl.abort(); return; }
-  if (t.id === "epiCopy") return copy(true);
-  if (t.id === "epiPdf") return exportPdf(true);
-  if (t.id === "epiTxt") return exportTxt(true);
+  if (t.dataset.copy) return copy(t.dataset.copy);
+  if (t.dataset.txt) return exportTxt(t.dataset.txt);
+  if (t.dataset.pdf) return exportPdf(t.dataset.pdf);
+  if (t.dataset.doc) return makeDoc(t.dataset.doc);
+  if (t.id === "patGen") return generatePat();
+  if (t.id === "patStop"){ const j = patJobs[currentId]; j && j.ctl.abort(); return; }
+  if (t.dataset.patlang){ const r = cur(); if (r && r.epi){ cancelTimer("epi"); save(r, {epi: {...r.epi, patient: {...(r.epi.patient||{}), lang: t.dataset.patlang}}}); } return; }
+  if (t.dataset.cases) return copyCases(t.dataset.cases);
+  if (t.dataset.casekind){ const r = cur(); if (r){ flush(); save(r, {caseKind: r.caseKind === t.dataset.casekind ? null : t.dataset.casekind}); } return; }
   if (t.dataset.epilang){ const r = cur(); if (r){ cancelTimer("epi"); save(r, {epi: {...(r.epi||{}), lang: t.dataset.epilang}}); } return; }
   if (t.dataset.id){ flush(); railOpen = null; setTimeout(toForm, 0); currentId = t.dataset.id; delete fresh[currentId]; errorMsg = ""; exifMsg = ""; labelMsg = ""; pendingConfirm = null; return render(); }
   if (t.dataset.tpl){ const r = cur(); if (!r || r.status==="final") return; const s = r.selectedTemplates.includes(t.dataset.tpl) ? r.selectedTemplates.filter(x=>x!==t.dataset.tpl) : [...r.selectedTemplates, t.dataset.tpl]; const patch = {selectedTemplates:s}; if (!r.icdEdited) patch.icd = autoIcd(s); return save(r, patch); }
@@ -1599,6 +1800,8 @@ document.addEventListener("input", e => {
   if (!r) return;
   if (el.id === "epiSurgeon"){ epiSurgeon = el.value; queueSettings(); return; }
   if (el.dataset && el.dataset.epi) return epiChange(el.dataset.epi, el.value);
+  if (el.dataset && el.dataset.pat) return patChange(el.dataset.pat, el.value);
+  if (el.dataset && el.dataset.case){ r[el.dataset.case] = el.value; return laterSave(r, el.dataset.case); }
   if (el.id === "weightKg" || el.id === "heightCm"){ r[el.id] = el.value; const o = document.getElementById("bmiOut"); if (o) o.innerHTML = bmiHtml(r); }
   if (["weightKg","heightCm","birthDate","surgeryDate"].includes(el.id)){ r[el.id] = el.value; const c = document.getElementById("capScore"); if (c) c.textContent = capriniScore(r).score; const v = document.getElementById("vteBox"); if (v) v.innerHTML = vteHtml(r); }
   if (["patientName","idNumber","birthDate","surgeryDate","patientRef","weightKg","heightCm","history","dictation"].includes(el.id)) return fieldChange(el.id, el.value);
@@ -1619,6 +1822,7 @@ document.addEventListener("change", e => {
   if (e.target.dataset && e.target.dataset.cap){ const r = cur(); if (!r || r.status==="final" || r.report) return; const set = new Set(r.caprini||[]); e.target.checked ? set.add(e.target.dataset.cap) : set.delete(e.target.dataset.cap); return save(r, {caprini:[...set], capriniOpen:true}); }
   if (e.target.dataset && e.target.dataset.stdon){ stdEdit(e.target.dataset.stdon, (L, i) => { L[i].on = e.target.checked; }); showSettings(true); return; }
   if (e.target.dataset && e.target.dataset.stdtxt){ if (!e.target.value.trim()){ stdEdit(e.target.dataset.stdtxt, (L, i) => L.splice(i, 1)); showSettings(true); } else showSettings(); return; }
+  if (e.target.id === "caseMonth"){ ui.caseMonth = e.target.value || null; showCases(true); return; }
   if (e.target.id === "fastChk"){ try { localStorage.setItem("fastMode", e.target.checked ? "1" : "0"); } catch {} return; }
   if (/^imp(Cam|File)-[RL]$/.test(e.target.id)){ const f = e.target.files && e.target.files[0]; if (f) readImplant(e.target.id.slice(-1), f); return; }
   if (e.target.id === "labelFile" || e.target.id === "labelCam"){ const r = cur(), f = e.target.files && e.target.files[0]; if (r && f){ if (labelImg[r.id]) URL.revokeObjectURL(labelImg[r.id].url); labelImg[r.id] = {file:f, url:URL.createObjectURL(f)}; labelMsg = ""; exifMsg = ""; render(); dateFromPhoto(r.id, f); } return; } if (e.target.id === "patientRef" || e.target.id === "patientName") renderList(); });
@@ -1629,7 +1833,8 @@ render();
 (async () => {
   if (!window.claude || !claude.use){ $("#dbStatus").textContent = "claude.ai dışında açıldı: Claude ve kayıt kullanılamaz."; return; }
   showSettings();
-  claude.use("downloads").then(d => { downloads = d; if (d) renderMain(); }).catch(() => {});
+  claude.use("downloads").then(d => { downloads = d; if (d){ renderMain(); showCases(true); } }).catch(() => {});
+  claude.use("mcp").then(m => { mcpNs = m; if (m) renderMain(); }).catch(() => {});
   sample = await claude.use("sample");
   if (sample){ try { const L = await sample.limits(); imagesOk = !!(L && L.images); } catch { imagesOk = false; } render(); }
   const user = await claude.use("user");
