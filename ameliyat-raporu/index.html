@@ -480,6 +480,13 @@ function fixPanel(r){
     ${F.map((x, i) => `<div class="fix">${x.old ? `<div class="old">${esc(x.old)}</div>` : ""}<div class="new">${x.neu ? esc(x.neu) : "<i>(satır silindi)</i>"}</div>
       ${x.personal ? `<div class="status">Hastaya özel değer içeriyor; standart olarak kaydedilmez.</div>` : `<div class="btns"><button class="b primary" type="button" data-fix="${i}">${x.neu ? "Her raporda böyle yaz" : "Bu satır hiç yazılmasın"}</button><button class="b" type="button" data-fixno="${i}">Yalnız bu rapor</button><span class="status">${esc(x.scope)}</span></div>`}</div>`).join("")}</section>`;
 }
+function checksHtml(missing, checks, emptyMsg){
+  const ul = a => `<ul>${a.map(m => `<li>${esc(m)}</li>`).join("")}</ul>`;
+  return `<div class="checks">
+      <section class="panel box"><h3>Eksik alanlar</h3>${missing.length ? ul(missing) : `<div class="status">${emptyMsg}</div>`}</section>
+      <section class="panel box ${checks.length ? "crit" : ""}"><h3>⚠ Cerrah kontrolü gerekli</h3>${checks.length ? ul(checks) : `<div class="status">Uyarı yok.</div>`}</section>
+    </div>`;
+}
 function fullText(r){
   let t = r.report || "";
   for (const a of (r.addenda||[])) t += `\n\nADDENDUM – date/time ${fmt(a.at)} – written by ${a.author || "……"}\n${a.text}`;
@@ -510,12 +517,14 @@ async function newReport(from){
 const timers = {};
 const cancelTimer = k => { clearTimeout(timers[k]); delete timers[k]; };
 function later(key, fn){ clearTimeout(timers[key]); timers[key] = setTimeout(() => { delete timers[key]; fn(); }, 700); }
+// debounced save of one field of report r, written to whatever version of r is current when it fires
+const laterSave = (r, f) => later(f, () => { const c = reports.find(x => x.id === r.id); if (c) save(c, {[f]: c[f]}); });
 // write pending debounced edits of the open report now (before switching away or generating)
-function flush(){ const r = cur(); let any = false; for (const k in timers){ clearTimeout(timers[k]); delete timers[k]; any = true; } if (r && any && r.status !== "final") save(r, {}).catch(() => {}); }
+function flush(){ const r = cur(); let any = false; for (const k in timers){ cancelTimer(k); any = true; } if (r && any && r.status !== "final") save(r, {}).catch(() => {}); }
 function fieldChange(field, value){
   const r = cur(); if (!r || r.status === "final") return;
   r[field] = value;
-  later(field, () => { const c = reports.find(x => x.id === r.id); if (c) save(c, {[field]: c[field]}); });
+  laterSave(r, field);
 }
 
 const ERR = {
@@ -553,7 +562,8 @@ async function generate(mode, extraText){
   } else {
     task = `=== CERRAHIN VAKA BİLGİSİ (dikte / not / serbest metin) ===\n${r.dictation}`;
   }
-  task += `\n\n=== FORM ALANLARI ===\nPatient name and surname: ${r.patientName || "verilmedi"}\nT.C. kimlik / pasaport no: ${r.idNumber || "verilmedi"}\nDoğum tarihi: ${r.birthDate || "verilmedi"}\nDate of surgery: ${r.surgeryDate || "verilmedi"}\nProtokol / dosya no: ${r.patientRef || "verilmedi"}\nHISTORY AND INDICATION (1. HİKAYE VE ENDİKASYON bölümüne işle; yalnızca burada ve vaka bilgisinde verilenleri yaz):\n${r.history || "verilmedi"}\nÖzgeçmiş seçimleri (1. bölümde ilgili satırlara işle: Comorbidities, Current medications, Previous surgeries, Anticoagulant, Antiplatelet, Obstetric history, Allergies, Smoking, Alcohol, Substance use; şablondaki "ek hastalık, ilaç" ve "Antikoagülan / antiagregan" satırlarını bunlarla ayrıntılandır; "verilmedi" olan madde ……):\n${habitsText(r)}\nCaprini skoru (2005; sayfa hesapladı, 1. bölümdeki Caprini satırına aynen yaz): ${r.capriniConfirmed ? capriniText(r) : "verilmedi (……)"}\nHasta kilosu: ${r.weightKg ? r.weightKg + " kg" : "verilmedi"}\nBoy: ${r.heightCm ? r.heightCm + " cm" : "verilmedi"}\nVKİ (sayfa tarafından hesaplandı, aynen yaz): ${bmi(r) ? bmi(r).toFixed(1) + " kg/m²" : "hesaplanamadı (……)"}\nÖn tanı (ICD-10): ${(r.icd||"").trim() ? r.icd + " — cerrahın onayladığı kod(lar); 2. bölümdeki Ön tanı (ICD-10) satırına aynen yaz, başka ICD kodu ekleme veya değiştirme" : "verilmedi (……  bırak, kod önerme)"}${hasImplantData(r) ? `\nİmplant kimliği (ürün etiketinden okundu, cerrah kontrol etti; İMPLANT BLOĞU'na taraf bazında aynen yaz, burada olmayan alan …… kalır):\n${implantText(r)}` : ""}${quickText(r) ? `\nHIZLI GİRİŞ KARTI (cerrahın bu vaka için forma girdiği değerler; vaka bilgisiyle eşdeğer kaynaktır ve klinik standarttan önce gelir; ilgili şablon alanına işle; vaka bilgisiyle çelişirse kural 6):\n${quickText(r)}` : ""}${examText(r) ? `\nFİZİK MUAYENE BULGULARI (cerrah muayene kartında kendisi işaretledi; hastaya ait bulgulardır. Muayene / endikasyon kısmına aynen, İngilizce ifadeyi koruyarak yaz; işaretlenmemiş bulgu ekleme. “……” olan yerin değeri vaka bilgisinde varsa onu yaz, yoksa “……” bırak):\n${examText(r)}` : ""}${clsText(r) ? `\nSINIFLANDIRMA (cerrah muayenede çizimden kendisi seçti; hastaya ait muayene bulgusudur. Muayene / endikasyon kısmına taraf belirterek aynen yaz; dereceyi değiştirme, seçilmemiş taraf için derece yazma):\n${clsText(r)}` : ""}\nSeçilen şablon(lar): ${r.selectedTemplates.length ? r.selectedTemplates.join(" | ") : "seçilmedi (vaka bilgisinden belirle)"}`;
+  const form = `\n\n=== FORM ALANLARI ===\nPatient name and surname: ${r.patientName || "verilmedi"}\nT.C. kimlik / pasaport no: ${r.idNumber || "verilmedi"}\nDoğum tarihi: ${r.birthDate || "verilmedi"}\nDate of surgery: ${r.surgeryDate || "verilmedi"}\nProtokol / dosya no: ${r.patientRef || "verilmedi"}\nHISTORY AND INDICATION (1. HİKAYE VE ENDİKASYON bölümüne işle; yalnızca burada ve vaka bilgisinde verilenleri yaz):\n${r.history || "verilmedi"}\nÖzgeçmiş seçimleri (1. bölümde ilgili satırlara işle: Comorbidities, Current medications, Previous surgeries, Anticoagulant, Antiplatelet, Obstetric history, Allergies, Smoking, Alcohol, Substance use; şablondaki "ek hastalık, ilaç" ve "Antikoagülan / antiagregan" satırlarını bunlarla ayrıntılandır; "verilmedi" olan madde ……):\n${habitsText(r)}\nCaprini skoru (2005; sayfa hesapladı, 1. bölümdeki Caprini satırına aynen yaz): ${r.capriniConfirmed ? capriniText(r) : "verilmedi (……)"}\nHasta kilosu: ${r.weightKg ? r.weightKg + " kg" : "verilmedi"}\nBoy: ${r.heightCm ? r.heightCm + " cm" : "verilmedi"}\nVKİ (sayfa tarafından hesaplandı, aynen yaz): ${bmi(r) ? bmi(r).toFixed(1) + " kg/m²" : "hesaplanamadı (……)"}\nÖn tanı (ICD-10): ${(r.icd||"").trim() ? r.icd + " — cerrahın onayladığı kod(lar); 2. bölümdeki Ön tanı (ICD-10) satırına aynen yaz, başka ICD kodu ekleme veya değiştirme" : "verilmedi (……  bırak, kod önerme)"}${hasImplantData(r) ? `\nİmplant kimliği (ürün etiketinden okundu, cerrah kontrol etti; İMPLANT BLOĞU'na taraf bazında aynen yaz, burada olmayan alan …… kalır):\n${implantText(r)}` : ""}${quickText(r) ? `\nHIZLI GİRİŞ KARTI (cerrahın bu vaka için forma girdiği değerler; vaka bilgisiyle eşdeğer kaynaktır ve klinik standarttan önce gelir; ilgili şablon alanına işle; vaka bilgisiyle çelişirse kural 6):\n${quickText(r)}` : ""}${examText(r) ? `\nFİZİK MUAYENE BULGULARI (cerrah muayene kartında kendisi işaretledi; hastaya ait bulgulardır. Muayene / endikasyon kısmına aynen, İngilizce ifadeyi koruyarak yaz; işaretlenmemiş bulgu ekleme. “……” olan yerin değeri vaka bilgisinde varsa onu yaz, yoksa “……” bırak):\n${examText(r)}` : ""}${clsText(r) ? `\nSINIFLANDIRMA (cerrah muayenede çizimden kendisi seçti; hastaya ait muayene bulgusudur. Muayene / endikasyon kısmına taraf belirterek aynen yaz; dereceyi değiştirme, seçilmemiş taraf için derece yazma):\n${clsText(r)}` : ""}\nSeçilen şablon(lar): ${r.selectedTemplates.length ? r.selectedTemplates.join(" | ") : "seçilmedi (vaka bilgisinden belirle)"}`;
+  task += form;
   const kb = kbFor(r, r.dictation + "\n" + extra + "\n" + (r.history||"") + (hasImplantData(r) ? "\nimplant" : ""));
   const input = [{role:"user", content: RULES + kb + "\n\n# GÖREV\n" + task}];
   const fast = fastMode();
@@ -562,9 +572,8 @@ async function generate(mode, extraText){
       onText: ({text}) => { const i = text.indexOf("@@"); job.text = i >= 0 ? text.slice(0,i) : text; const el = currentId === id && $("#live"); if (el){ el.hidden = false; el.textContent = job.text; el.scrollTop = el.scrollHeight; } }});
     const d = parseOut(res && res.text);
     if (!d.report) throw {code:"empty_completion"};
-    { const now = reports.find(x => x.id === id);
-      if (now && now.status === "final") throw {code:"report_final"};
-      if (mode === "update" && now && (now.report || "") !== base0) throw {code:"report_changed"}; }
+    const stale = n => n && (n.status === "final" ? "report_final" : mode === "update" && (n.report || "") !== base0 ? "report_changed" : null);
+    if (stale(reports.find(x => x.id === id))) throw {code: stale(reports.find(x => x.id === id))};
     if (sec){
       const own = new Set(sec.text.split("\n").map(l => l.trim()));
       if (d.report.split("\n").some(l => HEAD_NUM.test(l.trim()) && !own.has(l.trim()))) throw {code:"section_overrun"};
@@ -574,20 +583,19 @@ async function generate(mode, extraText){
       const keep = (r.surgeonChecks||[]).filter(c => !clientOld.includes(c) && !/^Girdide geçmeyen sayılar/.test(c));
       d.checks = [...keep, ...d.checks]; d.auto = [...new Set([...(r.autoStatements||[]), ...d.auto])]; d.notes = d.notes || r.notes || ""; d.report = merged;
     }
-    const prevFlag = ((r.surgeonChecks||[]).find(c => /^Girdide geçmeyen sayılar/.test(c)) || "").replace(/^[^:]*:\s*/, "").split(/,\s*/).filter(Boolean);
-    const form = task.slice(task.indexOf("=== FORM ALANLARI ==="));
+    const prevFlag = r.unsourced || ((r.surgeonChecks||[]).find(c => /^Girdide geçmeyen sayılar/.test(c)) || "").replace(/^[^:]*:\s*/, "").split(/,\s*/).filter(Boolean);
     const srcText = [r.dictation, extra, form, activeStd(settings.defaults), mode === "update" ? base0 : "", new Date().toLocaleDateString("tr-TR"), ...[r.birthDate, r.surgeryDate].map(dmy)].join("\n");
     const checks = postCheck(d.report, d.checks.filter(c => !/lidok|lidoca/i.test(c)), srcText, prevFlag);
     if (r.copiedFrom && mode === "new") checks.push(`Kimlik ve özgeçmiş seçimleri ${r.copiedFrom} tarihli önceki rapordan alındı; güncel olduğunu doğrulayın.`);
     if (res.truncated) checks.unshift("Yanıt yarıda kesildi; rapor eksik olabilir. Yeniden oluşturun.");
     const patch = {
-      report: d.report, baseReport: d.report, missingFields: computeMissing(d.report), surgeonChecks: checks, autoStatements: d.auto,
+      report: d.report, baseReport: d.report, missingFields: computeMissing(d.report), surgeonChecks: checks, autoStatements: d.auto, unsourced: unsourcedNumbers(d.report, srcText, prevFlag),
       templatesUsed: [...r.selectedTemplates], notes: d.notes, genSec: Math.round((Date.now()-t0)/1000), genFast: fast,
     };
     if (mode === "update"){ patch.dictation = `${r.dictation}\n\n[Ek bilgi ${fmt(new Date().toISOString())}${sec ? " – bölüm: " + sec.title : ""}]\n${extra}`; if (sec) patch.templatesUsed = r.templatesUsed || []; gapUndo[id] = {report: r.report, base: r.baseReport}; delete drafts[id + ":extra"]; delete ui[id + ":sec"]; }
     delete jobs[id]; clearInterval(tick);
     const latest = reports.find(x => x.id === id); if (!latest){ render(); return; }
-    if (latest.status === "final" || (mode === "update" && (latest.report || "") !== base0)) throw {code: latest.status === "final" ? "report_final" : "report_changed"};
+    if (stale(latest)) throw {code: stale(latest)};
     if (currentId !== id) fresh[id] = true;
     await save(latest, patch);
   } catch(e){
@@ -597,11 +605,10 @@ async function generate(mode, extraText){
   }
 }
 
-async function copy(){
-  const r = cur(); if (!r) return;
-  const t = fullText(r);
-  try { await navigator.clipboard.writeText(t); flash("Kopyalandı"); }
-  catch { const ta = $("#reportText"); if (ta){ ta.focus(); ta.select(); } flash("Metin seçildi, Ctrl+C ile kopyalayın"); }
+async function copy(epi){
+  const r = cur(), t = r && (epi ? r.epi && r.epi.text : fullText(r)); if (!t) return;
+  try { await navigator.clipboard.writeText(t); flash(epi ? "Epikriz kopyalandı" : "Kopyalandı"); }
+  catch { const ta = $(epi ? "#epiText" : "#reportText"); if (ta){ ta.focus(); ta.select(); } flash("Metin seçildi, Ctrl+C ile kopyalayın"); }
 }
 function fileBase(r, kind){ const n = (r.patientName || r.patientRef || "rapor").trim().replace(/[\\/:*?"<>|]+/g,"").replace(/\s+/g,"_"); return `${kind || "OpNote"}_${r.surgeryDate || String(r.createdAt||"").slice(0,10)}_${n}${r.status==="final"?"":"_TASLAK"}`; }
 const DL_ERR = {declined:"", rate_limited:"Açık bir indirme penceresi var; onu kapatıp tekrar deneyin.", too_large:"Dosya çok büyük."};
@@ -609,7 +616,7 @@ async function saveFile(filename, data){
   try { await downloads.save({filename, data}); flash("İndirildi: " + filename); }
   catch(e){ const m = e && e.code in DL_ERR ? DL_ERR[e.code] : "İndirilemedi; “Kopyala” ile metni alabilirsiniz."; if (m) flash(m); }
 }
-function exportTxt(){ const r = cur(); if (!r || !downloads) return; return saveFile(fileBase(r) + ".txt", fullText(r).replace(/\r?\n/g, "\r\n")); }
+function exportTxt(epi){ const r = cur(), t = r && (epi ? r.epi && r.epi.text : fullText(r)); if (!t || !downloads) return; return saveFile(fileBase(r, epi ? "Epikriz" : "") + ".txt", t.replace(/\r?\n/g, "\r\n")); }
 function loadScript(src){ return new Promise((ok, no) => { const el = document.createElement("script"); el.src = src; el.onload = ok; el.onerror = () => { el.remove(); no(new Error("lib")); }; document.head.appendChild(el); }); }
 const PDF_CDN = "https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/";
 function pdfDoc(r, epi){
@@ -638,6 +645,8 @@ async function exportPdf(epi){
 // ---- epicrisis (discharge summary) built from the operative note ----
 const epiJobs = {}, epiErr = {};
 let epiSurgeon = "";
+let srcMemo = {report: null, addenda: null, hash: ""};
+const srcHash = r => { if (srcMemo.report !== r.report || srcMemo.addenda !== r.addenda) srcMemo = {report: r.report, addenda: r.addenda, hash: strHash(fullText(r))}; return srcMemo.hash; };
 const strHash = s => { let h = 5381; s = String(s||""); for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
 const epiVal = (r, k) => { const e = r.epi || {}; if (e[k] != null) return e[k]; if (k === "admit") return r.surgeryDate || ""; if (k === "discharge") return new Date().toLocaleDateString("sv"); return ""; };
 const EPI_RULES = `# ROL
@@ -679,7 +688,7 @@ async function generateEpi(){
   const job = epiJobs[id] = {ctl: new AbortController(), t0: Date.now(), text: ""};
   delete epiErr[id]; ui[id + ":epi"] = true; render();
   const tick = setInterval(() => { const el = $("#epiElapsed"); if (el && currentId === id) el.textContent = Math.round((Date.now() - job.t0)/1000) + " sn"; }, 1000);
-  const age = ageYears(r);
+  const age = ageYears(r), admit = epiVal(r, "admit"), discharge = epiVal(r, "discharge");
   const task = `Epikriz dili: ${e.lang === "tr" ? "Türkçe (başlık: EPİKRİZ (TABURCULUK ÖZETİ))" : "İngilizce"}.
 
 === AMELİYAT RAPORU (${r.status === "final" ? "kesinleşmiş" : "TASLAK, henüz kesinleşmedi"}) ===
@@ -691,8 +700,8 @@ T.C. kimlik / pasaport no: ${r.idNumber || "verilmedi"}
 Doğum tarihi: ${r.birthDate ? dmy(r.birthDate) : "verilmedi"}${age != null ? " (yaş " + age + ")" : ""}
 Protokol / dosya no: ${r.patientRef || "verilmedi"}
 Ameliyat tarihi: ${r.surgeryDate ? dmy(r.surgeryDate) : "verilmedi"}
-Yatış tarihi: ${epiVal(r,"admit") ? dmy(epiVal(r,"admit")) : "verilmedi"}
-Taburcu tarihi: ${epiVal(r,"discharge") ? dmy(epiVal(r,"discharge")) : "verilmedi"}
+Yatış tarihi: ${admit ? dmy(admit) : "verilmedi"}
+Taburcu tarihi: ${discharge ? dmy(discharge) : "verilmedi"}
 Sorumlu cerrah (imza satırı): ${epiSurgeon.trim() || "verilmedi"}
 Özgeçmiş:
 ${habitsText(r)}
@@ -714,11 +723,11 @@ ${(e.followup||"").trim() || "verilmedi"}`;
     if (r.status !== "final") checks.unshift("Ameliyat raporu henüz kesinleşmedi; rapor değişirse epikrizi yeniden oluşturun.");
     if (res.truncated) checks.unshift("Yanıt yarıda kesildi; epikriz eksik olabilir. Yeniden oluşturun.");
     if (/lidoca[iı]ne?[^\n]{0,40}\d+\s*mg/i.test(d.report)) checks.push("Epikrizde lidokain dozu geçiyor; tercihinize göre çıkarılmalı");
-    const u = unsourcedNumbers(d.report, task + " " + new Date().toLocaleDateString("tr-TR") + " " + [r.birthDate, r.surgeryDate, epiVal(r,"admit"), epiVal(r,"discharge")].map(dmy).join(" "));
+    const u = unsourcedNumbers(d.report, task + " " + new Date().toLocaleDateString("tr-TR") + " " + [r.birthDate, r.surgeryDate, admit, discharge].map(dmy).join(" "));
     if (u.length) checks.push("Girdide geçmeyen sayılar (kontrol edin): " + u.slice(0,15).join(", "));
     delete epiJobs[id]; clearInterval(tick);
     const latest = reports.find(x => x.id === id); if (!latest){ render(); return; }
-    await save(latest, {epi: {...(latest.epi||{}), admit: epiVal(latest,"admit"), discharge: epiVal(latest,"discharge"), text: d.report, auto: d.auto, checks, genAt: new Date().toISOString(), srcHash: strHash(src)}});
+    await save(latest, {epi: {...(latest.epi||{}), admit: (latest.epi||{}).admit ?? admit, discharge: (latest.epi||{}).discharge ?? discharge, text: d.report, missing: computeMissing(d.report), auto: d.auto, checks, genAt: new Date().toISOString(), srcHash: strHash(src)}});
   } catch(err){
     delete epiJobs[id]; clearInterval(tick);
     if (err && err.code !== "cancelled") epiErr[id] = ERR[err && err.code] || "Claude'a ulaşılamadı. Tekrar deneyin.";
@@ -727,26 +736,26 @@ ${(e.followup||"").trim() || "verilmedi"}`;
 }
 function epiChange(k, v){
   const r = cur(); if (!r) return;
-  r.epi = {...(r.epi||{}), [k]: v};
-  later("epi", () => { const c = reports.find(x => x.id === r.id); if (c) save(c, {epi: c.epi}); });
+  r.epi = {...(r.epi||{}), [k]: v, ...(k === "text" ? {missing: computeMissing(v)} : {})};
+  laterSave(r, "epi");
 }
 function epiBlock(r){
   if (!r.report) return "";
   const e = r.epi || {}, busy = !!epiJobs[r.id], open = ui[r.id + ":epi"] ?? !!e.text;
-  const stale = e.text && e.srcHash && e.srcHash !== strHash(fullText(r));
-  const miss = e.text ? computeMissing(e.text) : [];
+  const stale = e.text && e.srcHash && e.srcHash !== srcHash(r);
+  const miss = !e.text ? [] : e.missing || computeMissing(e.text);
   return `<details class="panel epi" data-sec="epi" ${open ? "open" : ""}><summary><h2 class="sec">Epikriz (taburculuk özeti) ${e.text ? `<span class="pill draft">taslak · ${esc(fmt(e.genAt))}</span>` : `<span class="hint">ameliyat raporundan hazırlanır</span>`}</h2></summary>
     <div class="epibody">
     <div class="status">Ameliyat raporu, kimlik ve özgeçmişten oluşturulur. Postop seyir yalnızca sizin notunuzdan yazılır; reçete yalnızca sizin yazdığınızdır, Claude ilaç önermez.</div>
     <div class="row">
-      <div><label for="epiAdmit">Yatış tarihi</label><input id="epiAdmit" type="date" value="${esc(epiVal(r,"admit"))}"></div>
-      <div><label for="epiDischarge">Taburcu tarihi</label><input id="epiDischarge" type="date" value="${esc(epiVal(r,"discharge"))}"></div>
+      <div><label for="epiAdmit">Yatış tarihi</label><input id="epiAdmit" data-epi="admit" type="date" value="${esc(epiVal(r,"admit"))}"></div>
+      <div><label for="epiDischarge">Taburcu tarihi</label><input id="epiDischarge" data-epi="discharge" type="date" value="${esc(epiVal(r,"discharge"))}"></div>
       <div><label for="epiSurgeon">Sorumlu cerrah <span class="hint">imza satırı; hatırlanır</span></label><input id="epiSurgeon" autocomplete="off" value="${esc(epiSurgeon)}"></div>
     </div>
-    <div><label for="epiCourse">Postop seyir <span class="hint">dikte edin: mobilizasyon, dren çıkışı / çekilmesi, ağrı, vital bulgular, yara, kan sayımı…</span></label><textarea id="epiCourse" class="mono" style="min-height:100px">${esc(e.course||"")}</textarea></div>
+    <div><label for="epiCourse">Postop seyir <span class="hint">dikte edin: mobilizasyon, dren çıkışı / çekilmesi, ağrı, vital bulgular, yara, kan sayımı…</span></label><textarea id="epiCourse" data-epi="course" class="mono" style="min-height:100px">${esc(e.course||"")}</textarea></div>
     <div class="row" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-      <div><label for="epiMeds">Taburcu reçetesi <span class="hint">ilaç, doz, sıklık, süre; boşsa “……”</span></label><textarea id="epiMeds" class="mono" style="min-height:90px">${esc(e.meds||"")}</textarea></div>
-      <div><label for="epiFollow">Kontrol randevusu <span class="hint">tarih / plan; boşsa standart takvim önerilir ve listelenir</span></label><textarea id="epiFollow" class="mono" style="min-height:90px">${esc(e.followup||"")}</textarea></div>
+      <div><label for="epiMeds">Taburcu reçetesi <span class="hint">ilaç, doz, sıklık, süre; boşsa “……”</span></label><textarea id="epiMeds" data-epi="meds" class="mono" style="min-height:90px">${esc(e.meds||"")}</textarea></div>
+      <div><label for="epiFollow">Kontrol randevusu <span class="hint">tarih / plan; boşsa standart takvim önerilir ve listelenir</span></label><textarea id="epiFollow" data-epi="followup" class="mono" style="min-height:90px">${esc(e.followup||"")}</textarea></div>
     </div>
     <div class="qrow"><span class="qlab">Epikriz dili</span><button type="button" class="chip" data-epilang="en" aria-pressed="${e.lang !== "tr"}">English</button><button type="button" class="chip" data-epilang="tr" aria-pressed="${e.lang === "tr"}">Türkçe</button></div>
     <div class="btns"><button class="b primary" id="epiGen" type="button" ${busy ? "disabled" : ""}>${e.text ? "Epikrizi yeniden oluştur" : "Epikriz oluştur"}</button>${busy ? `<span class="status">Claude epikrizi hazırlıyor…</span><span class="status" id="epiElapsed"></span><button class="b" id="epiStop" type="button">Durdur</button>` : ""}</div>
@@ -754,18 +763,10 @@ function epiBlock(r){
     ${epiErr[r.id] ? `<div class="err" role="alert">${esc(epiErr[r.id])}</div>` : ""}
     ${(e.text && !busy) ? `${stale ? `<div class="note">Ameliyat raporu epikriz oluşturulduktan sonra değişti. Değişikliğin epikrize yansıması için yeniden oluşturun.</div>` : ""}
       <div class="btns"><button class="b" id="epiCopy" type="button">Kopyala</button>${downloads ? `<button class="b" id="epiTxt" type="button">Metin indir</button><button class="b" id="epiPdf" type="button">PDF indir</button>` : ""}</div>
-      <textarea id="epiText" class="mono report" style="min-height:380px" aria-label="Epikriz metni">${esc(e.text)}</textarea>
-      <div class="checks">
-        <section class="panel box"><h3>Eksik alanlar</h3>${miss.length ? `<ul>${miss.map(m => `<li>${esc(m)}</li>`).join("")}</ul>` : `<div class="status">Epikrizde boş (“……”) alan kalmadı.</div>`}</section>
-        <section class="panel box ${(e.checks||[]).length ? "crit" : ""}"><h3>⚠ Cerrah kontrolü gerekli</h3>${(e.checks||[]).length ? `<ul>${e.checks.map(m => `<li>${esc(m)}</li>`).join("")}</ul>` : `<div class="status">Uyarı yok.</div>`}</section>
-      </div>
+      <textarea id="epiText" data-epi="text" class="mono report" style="min-height:380px" aria-label="Epikriz metni">${esc(e.text)}</textarea>
+      ${checksHtml(miss, e.checks || [], "Epikrizde boş (“……”) alan kalmadı.")}
       ${(e.auto||[]).length ? `<section class="panel box auto"><h3>Sizin söylemediğiniz, standart olarak eklenenler (${e.auto.length})</h3><div class="status">Öneri ve kontrol maddeleri işleme göre standart olarak yazıldı. Hastaya vermeden önce kontrol edin, uymayanı metinden silin.</div><ul>${e.auto.map(m => `<li>${esc(m)}</li>`).join("")}</ul></section>` : ""}` : ""}
     </div></details>`;
-}
-async function epiCopy(){
-  const r = cur(), t = r && r.epi && r.epi.text; if (!t) return;
-  try { await navigator.clipboard.writeText(t); flash("Epikriz kopyalandı"); }
-  catch { const ta = $("#epiText"); if (ta){ ta.focus(); ta.select(); } flash("Metin seçildi, Ctrl+C ile kopyalayın"); }
 }
 let flashMsg = "", flashT;
 function flash(m){ flashMsg = m; render(); clearTimeout(flashT); flashT = setTimeout(() => { flashMsg = ""; render(); }, 2200); }
@@ -888,10 +889,7 @@ function renderMain(){
     ${placePanel(r, locked)}
     ${locked ? "" : gapPanel(r)}
     ${locked ? "" : fixPanel(r)}
-    <div class="checks">
-      <section class="panel box"><h3>Eksik alanlar</h3>${r.missingFields.length ? `<ul>${r.missingFields.map(m=>`<li>${esc(m)}</li>`).join("")}</ul>` : `<div class="status">Raporda boş (“……”) alan kalmadı.</div>`}</section>
-      <section class="panel box ${r.surgeonChecks.length?"crit":""}"><h3>⚠ Cerrah kontrolü gerekli</h3>${r.surgeonChecks.length ? `<ul>${r.surgeonChecks.map(m=>`<li>${esc(m)}</li>`).join("")}</ul>` : `<div class="status">Uyarı yok.</div>`}</section>
-    </div>
+    ${checksHtml(r.missingFields, r.surgeonChecks, "Raporda boş (“……”) alan kalmadı.")}
     ${(r.autoStatements||[]).length ? `<section class="panel box auto"><h3>Otomatik doldurulanlar: güvenlik beyanları ve standartlarınız (${r.autoStatements.length})</h3><div class="status">Bunları bu vakada siz söylemediniz; şablondan ya da klinik standartlarınızdan yazıldı. Onaylamadan önce her birini kontrol edin, yanlış olanı rapor metninde düzeltin.</div><ul>${r.autoStatements.map(m=>`<li>${esc(m)}</li>`).join("")}</ul></section>` : ""}
     ${(r.templatesUsed.length || r.notes || r.genSec) ? `<div class="status">${r.templatesUsed.length ? "Kullanılan şablonlar: " + esc(r.templatesUsed.join(", ")) : ""}${r.notes ? "<br>Not: " + esc(r.notes) : ""}${r.genSec ? `<br>Oluşturma süresi: ${r.genSec} sn${r.genFast?" (hızlı mod)":""}` : ""}</div>` : ""}`;
     if (!locked){
@@ -1548,9 +1546,9 @@ document.addEventListener("click", e => {
   if (t.id === "pdfBtn") return exportPdf();
   if (t.id === "epiGen") return generateEpi();
   if (t.id === "epiStop"){ const j = epiJobs[currentId]; j && j.ctl.abort(); return; }
-  if (t.id === "epiCopy") return epiCopy();
+  if (t.id === "epiCopy") return copy(true);
   if (t.id === "epiPdf") return exportPdf(true);
-  if (t.id === "epiTxt"){ const r = cur(); if (r && r.epi && r.epi.text && downloads) saveFile(fileBase(r, "Epikriz") + ".txt", r.epi.text.replace(/\r?\n/g, "\r\n")); return; }
+  if (t.id === "epiTxt") return exportTxt(true);
   if (t.dataset.epilang){ const r = cur(); if (r){ cancelTimer("epi"); save(r, {epi: {...(r.epi||{}), lang: t.dataset.epilang}}); } return; }
   if (t.dataset.id){ flush(); railOpen = null; setTimeout(toForm, 0); currentId = t.dataset.id; delete fresh[currentId]; errorMsg = ""; exifMsg = ""; labelMsg = ""; pendingConfirm = null; return render(); }
   if (t.dataset.tpl){ const r = cur(); if (!r || r.status==="final") return; const s = r.selectedTemplates.includes(t.dataset.tpl) ? r.selectedTemplates.filter(x=>x!==t.dataset.tpl) : [...r.selectedTemplates, t.dataset.tpl]; const patch = {selectedTemplates:s}; if (!r.icdEdited) patch.icd = autoIcd(s); return save(r, patch); }
@@ -1600,16 +1598,15 @@ document.addEventListener("input", e => {
   if (el.id === "tplFilter"){ tplFilter = el.value; return renderMain(); }
   if (!r) return;
   if (el.id === "epiSurgeon"){ epiSurgeon = el.value; queueSettings(); return; }
-  const EPI_F = {epiAdmit:"admit", epiDischarge:"discharge", epiCourse:"course", epiMeds:"meds", epiFollow:"followup", epiText:"text"};
-  if (EPI_F[el.id]) return epiChange(EPI_F[el.id], el.value);
+  if (el.dataset && el.dataset.epi) return epiChange(el.dataset.epi, el.value);
   if (el.id === "weightKg" || el.id === "heightCm"){ r[el.id] = el.value; const o = document.getElementById("bmiOut"); if (o) o.innerHTML = bmiHtml(r); }
   if (["weightKg","heightCm","birthDate","surgeryDate"].includes(el.id)){ r[el.id] = el.value; const c = document.getElementById("capScore"); if (c) c.textContent = capriniScore(r).score; const v = document.getElementById("vteBox"); if (v) v.innerHTML = vteHtml(r); }
   if (["patientName","idNumber","birthDate","surgeryDate","patientRef","weightKg","heightCm","history","dictation"].includes(el.id)) return fieldChange(el.id, el.value);
   if (el.id === "reportText" && r.status !== "final") return fieldChange("report", el.value);
-  if (el.id && el.id.startsWith("habit-") && r.status !== "final"){ const k = el.id.slice(6); r.habits = {...(r.habits||{}), [k]: {...((r.habits||{})[k]||{}), detail: el.value}}; later("habits", () => { const c = reports.find(x => x.id === r.id); if (c) save(c, {habits: c.habits}); }); return; }
+  if (el.id && el.id.startsWith("habit-") && r.status !== "final"){ const k = el.id.slice(6); r.habits = {...(r.habits||{}), [k]: {...((r.habits||{})[k]||{}), detail: el.value}}; laterSave(r, "habits"); return; }
   if (el.id === "icd" && r.status !== "final"){ r.icdEdited = true; return fieldChange("icd", el.value); }
-  if (el.id && el.id.startsWith("imp-") && !r.report && r.status !== "final"){ const [, s, k] = el.id.split("-"); r.implants = {...(r.implants||{}), [s]: {...(((r.implants||{})[s])||{}), [k]: el.value}}; later("implants", () => { const c = reports.find(x => x.id === r.id); if (c) save(c, {implants: c.implants}); }); return; }
-  if (el.dataset && el.dataset.q && !r.report && r.status !== "final"){ r.quick = {...(r.quick||{}), [el.dataset.q]: el.value}; const tt = document.getElementById("lipoTot"); if (tt){ const t = lipoTotals(r); tt.textContent = t.inf || t.asp ? `Toplam infiltrat ${t.inf} ml · toplam aspirat ${t.asp} ml` : ""; } later("quick", () => { const c = reports.find(x => x.id === r.id); if (c) save(c, {quick: c.quick}); }); return; }
+  if (el.id && el.id.startsWith("imp-") && !r.report && r.status !== "final"){ const [, s, k] = el.id.split("-"); r.implants = {...(r.implants||{}), [s]: {...(((r.implants||{})[s])||{}), [k]: el.value}}; laterSave(r, "implants"); return; }
+  if (el.dataset && el.dataset.q && !r.report && r.status !== "final"){ r.quick = {...(r.quick||{}), [el.dataset.q]: el.value}; const tt = document.getElementById("lipoTot"); if (tt){ const t = lipoTotals(r); tt.textContent = t.inf || t.asp ? `Toplam infiltrat ${t.inf} ml · toplam aspirat ${t.asp} ml` : ""; } laterSave(r, "quick"); return; }
   if (el.dataset && el.dataset.gap != null) return;
   if (el.id === "extra") drafts[r.id+":extra"] = el.value;
   if (el.id === "addAuthor") drafts[r.id+":author"] = el.value;
