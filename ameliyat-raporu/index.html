@@ -196,6 +196,28 @@ details.epi[open]>summary{margin-bottom:4px}
 .epibody{display:flex;flex-direction:column;gap:12px;min-width:0}
 .patbox{background:var(--sunk)}
 .presets{margin-bottom:4px}
+.steps{display:flex;gap:4px;overflow-x:auto;padding:2px;margin:0 0 -4px;scrollbar-width:thin}
+.stepbtn{flex:1 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-size:13px;font-weight:600;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--muted);cursor:pointer;white-space:nowrap}
+.stepbtn[aria-current="step"]{border-color:var(--accent);color:var(--fg);background:var(--accent-soft)}
+.stepbtn .sn{display:inline-flex;width:18px;height:18px;border-radius:99px;align-items:center;justify-content:center;font-size:11px;background:var(--sunk);color:var(--muted)}
+.stepbtn[aria-current="step"] .sn{background:var(--accent);color:var(--accent-fg)}
+.mk{font-size:12px}.mk.ok{color:var(--accent)}.mk.part{color:var(--warn-fg)}
+.stepnext{justify-content:flex-end;border-top:1px dashed var(--line);padding-top:10px}
+.precheck{border:1px solid var(--warn-line);background:var(--warn-bg);color:var(--warn-fg);border-radius:8px;padding:8px 10px}
+.precheck.ok{border-color:var(--line);background:none;color:var(--muted)}
+.pcchip{background:var(--surface)}
+.flashfield{outline:3px solid var(--accent)!important;outline-offset:2px;transition:outline-color .3s}
+.lms{display:flex;gap:3px;flex-wrap:wrap;margin-top:3px}
+.lm{font-style:normal;font-size:10px;font-weight:700;min-width:16px;text-align:center;padding:0 3px;border-radius:4px;border:1px solid var(--line);color:var(--muted);opacity:.6}
+.lm.on{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);opacity:1}
+.lm.part{border-color:var(--warn-line);background:var(--warn-bg);color:var(--warn-fg);opacity:1}
+.lm.late{border-color:var(--crit-line);background:var(--crit-bg);color:var(--crit-fg);opacity:1}
+.lkinds{display:flex;flex-wrap:wrap;gap:4px}
+.lkinds .chip{font-size:11px;padding:2px 7px;min-height:0}
+button.b.late{width:100%;font-size:12px;color:var(--crit-fg);border-color:var(--crit-line);background:var(--crit-bg);text-align:left}
+#listTop{display:flex;flex-direction:column;gap:6px}
+.calev{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+#calList select{width:100%;font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--fg)}
 .feeprop{border:1px solid var(--accent);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;background:var(--accent-soft)}
 .termbtn{margin-top:6px;font-size:12px!important;padding:5px 10px!important}
 .termpanel{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px;display:flex;flex-direction:column;gap:6px;background:var(--surface)}
@@ -227,6 +249,10 @@ details.epi[open]>summary{margin-bottom:4px}
         <div class="status" id="stdMsg" role="status"></div>
         <div class="status">Hastaya özel değerler (implant hacmi, seri no, aspirat, saat, ağırlık) buraya yazılmaz; onlar yalnızca sizin verdiğiniz bilgiyle dolar.</div>
       </details>
+      <details class="std" id="calBox">
+        <summary>Takvimden vaka aç</summary>
+        <div id="calList"></div>
+      </details>
       <details class="std" id="caseBox">
         <summary>Vaka listesi (aylık)</summary>
         <div id="caseList"></div>
@@ -247,6 +273,7 @@ details.epi[open]>summary{margin-bottom:4px}
         <div class="status">“Terim kontrolü” bu listeyle yanlış yazılmış terimleri bulur; Claude da dikteyi bu listeye göre anlar. Değişiklik kendiliğinden kaydedilir.</div>
       </details>
       <input id="listFilter" type="search" placeholder="Hasta, tarih veya işlem ara…" aria-label="Raporlarda ara" autocomplete="off">
+      <div id="listTop"></div>
       <div class="list" id="list"></div>
       </div>
     </aside>
@@ -627,6 +654,7 @@ async function generate(mode, extraText){
     const latest = reports.find(x => x.id === id); if (!latest){ render(); return; }
     if (stale(latest)) throw {code: stale(latest)};
     if (currentId !== id) fresh[id] = true;
+    if (mode === "new") ui[id + ":step"] = "rapor";
     await save(latest, patch);
   } catch(e){
     delete jobs[id]; clearInterval(tick);
@@ -769,6 +797,179 @@ function feeBlock(r){
     ${P && P.err ? `<div class="err" role="alert">${esc(P.err)}</div>` : ""}
     ${P && !P.err ? `<div class="feeprop"><div><b>Önerilen hakediş: ${P.fee == null ? "hesaplanamadı" : esc(feeTr(P.fee)) + " €"}</b></div>${P.hesap ? `<div class="mono">${esc(P.hesap)}</div>` : ""}${P.warn ? `<div class="note">${esc(P.warn)}</div>` : ""}
       <div class="btns">${P.fee == null ? "" : `<button class="b primary" type="button" data-feeok="1">Uygula</button>`}<button class="b" type="button" data-feeno="1">Vazgeç</button></div></div>` : ""}`;
+}
+
+// ---- steps: the form is split into the order the work is done; only the open step is drawn ----
+const STEPS = [["hasta","Hasta"],["muayene","Muayene"],["ameliyat","Ameliyat"],["rapor","Rapor"],["epikriz","Epikriz"],["hesap","Hesap"]];
+function stepOf(r){ return ui[r.id + ":step"] || (r.status === "final" ? (r.epi && r.epi.text ? "hesap" : "epikriz") : r.report ? "rapor" : "hasta"); }
+function stepMark(r, k){
+  const e = r.epi || {};
+  const done = {
+    hasta: !!(String(r.patientName||"").trim() && r.surgeryDate && (r.selectedTemplates||[]).length),
+    muayene: !!(String(r.icd||"").trim() && (EXAM.some(c => exKeys(r, c).length) || CLS.some(c => clsHas(r, c)))),
+    ameliyat: !!r.report,
+    rapor: r.status === "final",
+    epikriz: !!e.text,
+    hesap: !!(r.caseKind && (r.caseKind !== "firm" || String(r.fee||"").trim())),
+  }[k];
+  const part = {rapor: !!r.report, muayene: !!(String(r.icd||"").trim() || EXAM.some(c => exKeys(r, c).length)), hasta: !!String(r.patientName||"").trim(), hesap: !!r.caseKind}[k];
+  return done ? `<span class="mk ok" aria-label="tamam">✓</span>` : part ? `<span class="mk part" aria-label="eksik">•</span>` : "";
+}
+function stepNav(r, k){
+  const i = STEPS.findIndex(s => s[0] === k), nx = STEPS[i + 1];
+  return nx ? `<div class="btns stepnext"><button class="b" type="button" data-step="${nx[0]}">İleri: ${nx[1]} →</button></div>` : "";
+}
+
+// ---- before "Raporu oluştur": what is still empty, each a link to its field ----
+function precheck(r){
+  const out = [], add = (msg, step, sel, open) => out.push({msg, step, sel, open});
+  if (!String(r.patientName||"").trim()) add("Hasta adı yok", "hasta", "#patientName");
+  if (!r.surgeryDate) add("Ameliyat tarihi yok", "hasta", "#surgeryDate");
+  if (!num(r.weightKg)) add("Kilo yok", "hasta", "#weightKg");
+  const hn = HABITS.filter(([k]) => !((r.habits||{})[k]||{}).status).length; if (hn) add(`Özgeçmişte ${hn} madde seçilmedi`, "hasta", "#habAllNo", "hab");
+  if (!r.capriniConfirmed) add("Caprini rapora eklenmedi", "hasta", "#capConfirm", "cap");
+  if (!(r.selectedTemplates||[]).length) add("Kalıp ya da şablon seçilmedi", "hasta", "#tplFilter");
+  if (!String(r.icd||"").trim()) add("Ön tanı (ICD-10) boş", "muayene", "#icd", "icd");
+  if (exCards(r).length && !EXAM.some(c => exKeys(r, c).length)) add("Muayene bulgusu işaretlenmedi", "muayene", ".clshead");
+  if (usesImplant(r) && !hasImplantData(r)) add("İmplant kimliği girilmedi", "ameliyat", "#imp-R-manufacturer");
+  for (const c of quickCards(r)){
+    if (c.regions){ for (const [name, bi] of LIPO_REG){ if (!qv(r, "lipo.on." + name)) continue; const sides = bi ? ["R","L"] : ["M"]; if (sides.some(sd => !qv(r, `lipo.${name}.${sd}.asp`))) add(`Liposuction ${name}: aspirat boş`, "ameliyat", `[data-q="lipo.${name}.${sides.find(sd => !qv(r, `lipo.${name}.${sd}.asp`))}.asp"]`); } }
+    else for (const [k, label, type] of c.f){ if (type === "num" && !qv(r, `${c.id}.${k}`)) add(`${c.title}: ${label} boş`, "ameliyat", `[data-q="${c.id}.${k}"]`); if (type === "pair" && (!qv(r, `${c.id}.${k}.R`) || !qv(r, `${c.id}.${k}.L`))) add(`${c.title}: ${label} (Sağ/Sol) boş`, "ameliyat", `[data-q="${c.id}.${k}.${qv(r, `${c.id}.${k}.R`) ? "L" : "R"}"]`); }
+  }
+  if (!String(r.dictation||"").trim()) add("Vaka bilgisi boş", "ameliyat", "#dictation");
+  if (!r.caseKind) add("Vaka türü (kendi / firma) seçilmedi", "hesap", "[data-casekind]");
+  return out;
+}
+function precheckHtml(r){
+  const L = precheck(r); if (!L.length) return `<div class="status precheck ok">Oluşturmadan önce: eksik görünen alan yok.</div>`;
+  return `<div class="precheck"><span class="flabel">Oluşturmadan önce</span> <span class="hint">zorunlu değil; dokununca alana gider</span><div class="chips" style="max-height:none;margin-top:4px">${L.map((x, i) => `<button type="button" class="chip pcchip" data-goto="${i}">${esc(x.msg)}</button>`).join("")}</div></div>`;
+}
+function gotoField(i){
+  const r = cur(), x = r && precheck(r)[i]; if (!x) return;
+  ui[r.id + ":step"] = x.step; if (x.open) ui[r.id + ":" + x.open] = true; if (x.step === "hesap") ui[r.id + ":case"] = true;
+  renderMain();
+  setTimeout(() => { const el = document.querySelector(x.sel); if (el){ el.scrollIntoView({block: "center", behavior: "smooth"}); try { el.focus({preventScroll: true}); } catch {} el.classList.add("flashfield"); setTimeout(() => el.classList.remove("flashfield"), 1600); } }, 30);
+}
+
+// ---- list: per-case status marks, quick filters and overdue drafts ----
+let listKind = "all";
+const LIST_KINDS = [["all","Tümü"],["today","Bugün"],["open","Kesinleşmemiş"],["noepi","Epikrizi yok"],["nofee","Hakedişi yok"]];
+const todayStr = () => new Date().toLocaleDateString("sv");
+function overdue(r){
+  if (r.status === "final") return false;
+  const ref = r.surgeryDate ? new Date(r.surgeryDate + "T23:59:00") : new Date(r.createdAt);
+  return Date.now() - ref.getTime() > 24 * 3600 * 1000;
+}
+const kindTest = {
+  all: () => true,
+  today: r => (r.surgeryDate || String(r.createdAt||"").slice(0,10)) === todayStr(),
+  open: r => r.status !== "final",
+  noepi: r => !!r.report && !(r.epi && r.epi.text),
+  nofee: r => r.caseKind === "firm" && !String(r.fee||"").trim(),
+};
+function listMarks(r){
+  const e = r.epi || {}, m = (on, part, letter, title) => `<i class="lm ${on ? "on" : part ? "part" : ""}" title="${title}: ${on ? "tamam" : part ? "taslak" : "yok"}">${letter}</i>`;
+  return `<span class="lms">${m(r.status === "final", !!r.report, "R", "Rapor")}${m(!!e.text, false, "E", "Epikriz")}${m(!!(e.patient && e.patient.text), false, "T", "Hasta talimatı")}${r.caseKind === "own" ? m(true, false, "K", "Kendi vakası") : m(r.caseKind === "firm" && !!String(r.fee||"").trim(), r.caseKind === "firm", "H", "Hakediş")}${overdue(r) ? `<i class="lm late" title="Ameliyattan 24 saatten uzun süre geçti, rapor kesinleşmedi">24s+</i>` : ""}</span>`;
+}
+function listTop(){
+  const n = reports.filter(overdue).length;
+  return `<div class="lkinds">${LIST_KINDS.map(([k, l]) => `<button type="button" class="chip" data-lkind="${k}" aria-pressed="${listKind === k}">${l}${k !== "all" ? ` <span class="hint">${reports.filter(kindTest[k]).length}</span>` : ""}</button>`).join("")}</div>
+    ${n ? `<button type="button" class="b late" data-lkind="open">${n} rapor ameliyattan 24 saatten uzun süredir kesinleşmedi</button>` : ""}`;
+}
+
+// ---- day's surgeries from Google Calendar (read only): each chosen event opens as a draft report ----
+// Title parsing happens here in the page; nothing is sent to Claude for it.
+const CAL = {server: "Google Calendar", id: null, cals: null, date: null, events: null, pick: {}, busy: false, msg: ""};
+const PROC_WORDS = /lipo|bbl|tummy|tuck|abdomin|karın|germe|breast|meme|prot|implant|lift|dik|redüks|küçült|reduction|aug|rino|rhino|blef|bleph|face|yüz|boyun|neck|kol|arm|uyluk|thigh|gıdı|revizyon|revision|hematom|mommy|makeover|labi|vajin|jinekomasti|gyneco|otoplasti|bişek|bichect|lip |fat|yağ|\d{3}/i;
+function parseCalTitle(title){
+  let t = String(title || "").trim(), firm = "";
+  const m = /\(([^()]{1,40})\)\s*$/.exec(t); if (m){ firm = m[1].trim(); t = t.slice(0, m.index).trim(); }
+  const parts = t.split(/\s+[-–—]\s+/).map(x => x.trim()).filter(Boolean);
+  if (parts.length < 2) return {name: "", proc: t, firm};
+  const score = p => (p.match(new RegExp(PROC_WORDS.source, "gi")) || []).length;
+  const sorted = [...parts].sort((a, b) => score(a) - score(b));
+  const name = score(sorted[0]) === 0 ? sorted[0] : "";
+  return {name, proc: parts.filter(p => p !== name).join(" – "), firm};
+}
+// a preset whose procedures the title names; the surgeon checks it in the form
+function guessPreset(proc){
+  const s = proc.toLocaleLowerCase("tr"), has = re => re.test(s);
+  const own = presetList.find(p => !PRESET_DEFAULT.some(d => d.id === p.id) && s.includes(p.name.toLocaleLowerCase("tr")));
+  if (own) return own.id;
+  const breastLift = has(/meme dik|breast lift|mastopex/), prosth = has(/prot|implant|augment|büyütme/), tummy = has(/tummy|tuck|karın germe|abdomin/), lipo = has(/lipo/);
+  if (has(/bbl|butt/) && !tummy) return "pbbl";
+  if (tummy && breastLift) return "pmommy";
+  if (tummy) return "p270";
+  if (has(/face|yüz/) || has(/neck|boyun/)) return "pface";
+  if (breastLift && prosth) return "paugpexy";
+  if (prosth && has(/meme|breast/)) return "paug";
+  if (has(/kol germe|arm lift|brachio/)) return "parm";
+  return lipo ? null : null;
+}
+const calDate = e => String((e.start && (e.start.date || e.start.dateTime)) || "").slice(0, 10);
+async function calLoadCals(){
+  if (!mcpNs || CAL.cals) return;
+  try {
+    const res = await mcpNs.callTool(CAL.server, "list_calendars", {});
+    CAL.cals = ((res.payload && res.payload.calendars) || []).filter(c => c && c.id).map(c => ({id: c.id, name: c.summary || c.id}));
+    const saved = (() => { try { return localStorage.getItem("calId"); } catch { return null; } })();
+    CAL.id = (CAL.cals.find(c => c.id === saved) || CAL.cals.find(c => /ameliyat/i.test(c.name)) || CAL.cals[0] || {}).id || null;
+    CAL.msg = "";
+  } catch(e){ CAL.msg = calErr(e); }
+  showCal(true);
+}
+function calErr(e){
+  const c = e && e.code;
+  return c === "server_not_connected" || c === "needs_reauth" ? "Google Calendar bağlantısı yok ya da yenilenmeli: claude.ai → Ayarlar → Connectors."
+    : c === "not_in_manifest" || c === "approval_required" ? "Bu sayfanın Google Calendar'ı okumasına izin verilmedi. Sayfanın izinlerinden açabilirsiniz."
+    : c === "selection_required" ? "Birden çok Google Calendar bağlantınız var; claude.ai hangisinin kullanılacağını soracak."
+    : "Takvim okunamadı. Biraz sonra tekrar deneyin.";
+}
+async function calFetch(){
+  if (!mcpNs || !CAL.id || CAL.busy) return;
+  const d = CAL.date || todayStr();
+  CAL.busy = true; CAL.msg = ""; showCal(true);
+  try {
+    const next = new Date(d + "T00:00:00"); next.setDate(next.getDate() + 1);
+    const res = await mcpNs.callTool(CAL.server, "list_events", {calendarId: CAL.id, startTime: d + "T00:00:00", endTime: next.toLocaleDateString("sv") + "T00:00:00", orderBy: "startTime", pageSize: 50});
+    CAL.events = ((res.payload && res.payload.events) || []).filter(e => e && e.id && e.status !== "cancelled" && calDate(e) === d)
+      .map(e => ({id: e.id, title: String(e.summary || "").trim(), desc: String(e.description || "").trim(), date: calDate(e), ...parseCalTitle(e.summary)}));
+    CAL.pick = Object.fromEntries(CAL.events.filter(e => !reports.some(r => r.calEventId === e.id)).map(e => [e.id, true]));
+    if (!CAL.events.length) CAL.msg = "Bu günde takvimde ameliyat yok.";
+  } catch(e){ CAL.events = null; CAL.msg = calErr(e); }
+  CAL.busy = false; showCal(true);
+}
+async function calCreate(){
+  const chosen = (CAL.events || []).filter(e => CAL.pick[e.id] && !reports.some(r => r.calEventId === e.id)); if (!chosen.length) return;
+  flush();
+  const now = new Date().toISOString(), made = [];
+  chosen.forEach((e, i) => {
+    const pid = guessPreset(e.proc), P = presetList.find(p => p.id === pid), tpls = P ? [...new Set(P.tpls.map(tplOf).filter(Boolean))] : [];
+    const r = {id: "r" + Date.now().toString(36) + i, createdAt: now, updatedAt: now, habits: {}, patientName: e.name, idNumber: "", birthDate: "", surgeryDate: e.date, patientRef: "", history: "", weightKg: "",
+      selectedTemplates: tpls, icd: tpls.length ? autoIcd(tpls) : "", quick: P ? {...P.quick} : {}, presetId: P ? P.id : null,
+      dictation: e.desc ? "Takvim notu:\n" + e.desc : "", report: "", missingFields: [], surgeonChecks: [], templatesUsed: [], notes: "", status: "draft", addenda: [],
+      calEventId: e.id, calTitle: e.title, calName: e.proc, caseKind: e.firm ? "firm" : null, firm: e.firm || ""};
+    made.push(r);
+  });
+  reports = [...made, ...reports]; currentId = made[0].id; ui[made[0].id + ":step"] = "hasta";
+  CAL.msg = `${made.length} taslak rapor açıldı. Adı, kalıbı ve firmayı her birinde kontrol edin.`;
+  render();
+  if (col) for (const r of made){ try { const {id, ...body} = r; await col.doc(id).set(body); } catch(e){ errorMsg = "Kaydedilemedi: " + (e && e.code || "hata"); render(); } }
+}
+function showCal(force){
+  const box = $("#calList"); if (!box) return;
+  if (!force && box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+  if (!mcpNs){ box.innerHTML = `<div class="status">Takvim bu görünümde kullanılamıyor (sayfayı claude.ai içinde açın).</div>`; return; }
+  const d = CAL.date || todayStr(), ev = CAL.events;
+  box.innerHTML = `<div class="row" style="grid-template-columns:minmax(0,1fr);gap:6px;margin-top:6px">
+      ${CAL.cals ? `<select id="calSel" aria-label="Takvim">${CAL.cals.map(c => `<option value="${esc(c.id)}" ${c.id === CAL.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>` : ""}
+      <input id="calDate" type="date" value="${esc(d)}" aria-label="Gün">
+    </div>
+    <div class="btns" style="margin-top:6px"><button class="b" type="button" id="calGet" ${CAL.busy || (CAL.cals && !CAL.id) ? "disabled" : ""}>${CAL.busy ? "Okunuyor…" : CAL.cals ? "Ameliyatları getir" : "Takvime bağlan"}</button></div>
+    ${ev && ev.length ? `<div class="calev">${ev.map(e => { const done = reports.some(r => r.calEventId === e.id); return `<label class="termrow"><input type="checkbox" data-calpick="${esc(e.id)}" ${done ? "disabled" : CAL.pick[e.id] ? "checked" : ""}><span>${esc(e.name || "(ad bulunamadı)")} <span class="hint">${esc(e.proc)}${e.firm ? " · " + esc(e.firm) : ""}${done ? " · zaten açıldı" : ""}</span></span></label>`; }).join("")}</div>
+      <div class="btns" style="margin-top:6px"><button class="b primary" type="button" id="calMake" ${ev.some(e => CAL.pick[e.id] && !reports.some(r => r.calEventId === e.id)) ? "" : "disabled"}>Seçilenleri taslak rapor olarak aç</button></div>` : ""}
+    ${CAL.msg ? `<div class="status" role="status" style="margin-top:6px">${esc(CAL.msg)}</div>` : ""}
+    <div class="status" style="margin-top:6px">Takvim yalnızca okunur. Başlıktan ad, işlem ve firma; açıklamadan “Takvim notu” alınır. Kalıp, işlem adına göre tahmin edilir; her vakada kontrol edin.</div>`;
 }
 
 const DICT_DEFAULT = "blefaroplasti\nüst blefaroplasti\nalt blefaroplasti\nsubsiliyer insizyon\ntranskonjonktival\nkantopeksi\nkantoplasti\nlateral kantotomi\nkantolizis\nMRD1\nMRD2\nlevator fonksiyonu\nlevator aponevrozu\nHering testi\nsnap-back testi\ndistraksiyon testi\nnegatif vektör\nBell fenomeni\nSchirmer testi\nkemozis\nektropiyon\nentropiyon\nlagoftalmus\nskleral show\ntarsal plak\norbital septum\narcus marginalis\nretrobulber hematom\ntear trough\nlid-cheek junction\nSOOF\nROOF\nmalar fat pad\nmalar yastık\nORL\norbital retaining ligament\nMcGregor's patch\nzigomatik ligament\nmasseterik ligament\nmandibular ligament\norta yüz germe\nmidface lift\ntemporal lift\nkaş kaldırma\nendoskopik alın germe\nface lift\nritidektomi\nderin plan face lift\ndeep plane\nSMAS\nSMAS plikasyonu\nSMASektomi\nMACS lift\nplatisma\nplatismaplasti\nboyun germe\nsubmental liposuction\ntemporoparietal fasya\nTPF\nderin temporal fasya\nsüperior temporal septum\nsentinel ven\nfrontal sinir\nfasiyal sinir\nmarjinal mandibular sinir\nbukkal yağ\nbişektomi\nsubperiostal disseksiyon\nsubgaleal\nperiost elevatörü\nrinoplasti\nseptorinoplasti\nrevizyon rinoplasti\nkapalı rinoplasti\naçık rinoplasti\npreservation rinoplasti\nkolumella\ntranskolumellar insizyon\nmarjinal insizyon\ninterkartilajinöz insizyon\nlateral krus\nmedial krus\nmiddle krus\nalar kıkırdak\nüst lateral kıkırdak\nseptum\nseptoplasti\nkaudal septum\nspreader greft\nspreader flep\nkolumellar strut\nseptal extension greft\nalar rim greft\nlateral krural strut\nshield greft\ntip greft\nkostal kıkırdak\nkonka kıkırdağı\ndiced cartilage\nDCF\nhump rezeksiyonu\nosteotomi\nlateral osteotomi\nmedial osteotomi\npiezo\npiezoelektrik cerrahi\nnazal valv\nalar base rezeksiyonu\nWeir eksizyonu\nnazofrontal açı\nnazolabial açı\ntip projeksiyonu\ntip rotasyonu\nsupratip\nradix\nrinion\nnazion\nkonka redüksiyonu\ntürbinat\notoplasti\nMustardé sütürü\nFurnas sütürü\nmentoplasti\ngenioplasti\nçene implantı\nliposuction\nliposakşın\nvaser liposuction\nPAL liposuction\nlazer lipoliz\n360 liposuction\nrevizyon liposuction\nyüksek tanımlı liposuction\nHD lipo\ntümesan infiltrasyon\ntümesan solüsyon\nKlein solüsyonu\nsüperwet teknik\nkanül\naspirasyon\naspirat\nsupranatant\ninfranatant\npinch testi\nJ-Plasma\nRenuvion\nBodyTite\nradyofrekans\nkoltuk altı\naksiller\nbrakioplasti\nkol germe\nuyluk germe\nmedial uyluk germe\nabdominoplasti\nmini abdominoplasti\nfleur-de-lis abdominoplasti\nlipoabdominoplasti\nrektus diastazı\nrektus plikasyonu\numbilikoplasti\ngöbek transpozisyonu\nSkarpa fasyası\nseroma\ndren\nHemovac\nprogresif gerilim sütürü\nbody contouring\nalt vücut germe\nbelt lipektomi\nBBL\nbrazilian butt lift\nyağ grefti\nyağ enjeksiyonu\nlipofilling\nlipotransfer\nnanofat\nmikrofat\nColeman tekniği\ngluteal augmentasyon\ngluteoplasti\nmamoplasti\naugmentasyon mamoplasti\nredüksiyon mamoplasti\nmastopeksi\naugmentasyon mastopeksi\nmeme implantı\nsilikon implant\nanatomik implant\nyuvarlak implant\nsubglandüler\nsubpektoral\nsubfasyal\ndual plan\ninframammarian\ninframammarian katlantı\nperiareolar\ntransaksiller\nwise pattern\nters T\nvertikal mamoplasti\nLejour\nHall-Findlay\nsüperomedial pedikül\ninferior pedikül\nNAC\nmeme başı areola kompleksi\nareola redüksiyonu\nkapsüler kontraktür\nBaker sınıflaması\nkapsülektomi\nkapsülotomi\nBIA-ALCL\njinekomasti\nsubkutan mastektomi\nptozis\nRegnault sınıflaması\nmeme rekonstrüksiyonu\ndoku genişletici\nexpander\nDIEP flep\nTRAM flep\nlatissimus dorsi flep\nADM\naselüler dermal matriks\nlabioplasti\nlabiaplasti\nvajinoplasti\nskar revizyonu\nZ-plasti\nW-plasti\nkeloid\nhipertrofik skar\nlokal flep\nrotasyon flebi\ntranspozisyon flebi\nilerletme flebi\nbilobe flep\nrhomboid flep\ntam kat deri grefti\nkısmi kat deri grefti\nhemostaz\nbipolar koter\nmonopolar koter\nhiyalüronik asit\nbotulinum toksini\nPRP\nintradermal sütür\nsubkütiküler sütür\nVicryl\nVicryl Rapide\nMonocryl\nPDS\nProlene\nEthilon\nStratafix\nQuill\nsteri-strip\nfibrin yapıştırıcı\nTisseel\ntraneksamik asit\nlidokain\nmarkain\nbupivakain\nadrenalin\nsefazolin\nenoksaparin\nCaprini skoru\nderin ven trombozu\npulmoner emboli\nkompresyon korsesi\nvenöz tromboemboli\ngenel anestezi\nsedasyon\nlokal anestezi\npreoperatif\npostoperatif\nintraoperatif\nekimoz\nödem\nhematom\nnekroz\nenfeksiyon\ndehisens\nparestezi";
@@ -1036,9 +1237,9 @@ async function copyCases(kind){
   try { await navigator.clipboard.writeText(t); if (msg) msg.textContent = `${c[kind].length} satır kopyalandı.`; }
   catch { if (msg) msg.textContent = "Kopyalanamadı; tarayıcı panoya erişime izin vermedi."; }
 }
-function caseBlock(r){
+function caseBlock(r, force){
   const firms = [...new Set(reports.map(x => String(x.firm || "").trim()).filter(Boolean))];
-  const open = ui[r.id + ":case"] ?? false, k = r.caseKind || "";
+  const open = force || (ui[r.id + ":case"] ?? false), k = r.caseKind || "";
   return `<details class="caprini" data-sec="case" ${open ? "open" : ""}><summary><span>Vaka listesi</span> <span class="hint">${k === "firm" ? "Firma: " + esc(r.firm || "……") : k === "own" ? "Kendi vakam" : "tür seçilmedi"} · Claude'a gönderilmez</span></summary><div class="cap-body">
     <div class="qrow"><span class="qlab">Vaka türü</span><button type="button" class="chip" data-casekind="own" aria-pressed="${k === "own"}">Kendi vakam</button><button type="button" class="chip" data-casekind="firm" aria-pressed="${k === "firm"}">Firma vakası</button></div>
     ${k === "firm" ? `<div class="row"><div><label for="caseFirm">Firma</label><input id="caseFirm" data-case="firm" list="firmList" autocomplete="off" value="${esc(r.firm || "")}"><datalist id="firmList">${firms.map(f => `<option value="${esc(f)}">`).join("")}</datalist></div>
@@ -1142,9 +1343,9 @@ function epiChange(k, v){
   r.epi = {...(r.epi||{}), [k]: v, ...(k === "text" ? {missing: computeMissing(v)} : {})};
   laterSave(r, "epi");
 }
-function epiBlock(r){
+function epiBlock(r, force){
   if (!r.report) return "";
-  const e = r.epi || {}, busy = !!epiJobs[r.id], open = ui[r.id + ":epi"] ?? !!e.text;
+  const e = r.epi || {}, busy = !!epiJobs[r.id], open = force || (ui[r.id + ":epi"] ?? !!e.text);
   const stale = e.text && e.srcHash && e.srcHash !== srcHash(r);
   const miss = !e.text ? [] : e.missing || computeMissing(e.text);
   return `<details class="panel epi" data-sec="epi" ${open ? "open" : ""}><summary><h2 class="sec">Epikriz (taburculuk özeti) ${e.text ? `<span class="pill draft">taslak · ${esc(fmt(e.genAt))}</span>` : `<span class="hint">ameliyat raporundan hazırlanır</span>`}</h2></summary>
@@ -1188,14 +1389,16 @@ function listHay(r){ return trLow([r.patientName, r.patientRef, r.idNumber, r.ic
 function renderList(){
   const L = $("#list"); const c0 = cur(); const sb = $("#newSameBtn"); if (sb) sb.hidden = !(c0 && (String(c0.patientName||"").trim() || String(c0.idNumber||"").trim()));
   if (!reports.length){ listHtml = L.innerHTML = `<div class="status">Henüz rapor yok.</div>`; return; }
-  const words = trLow(listFilter).split(/\s+/).filter(Boolean);
-  const shown = words.length ? reports.filter(r => { const h = listHay(r); return words.every(w => h.includes(w)); }) : reports;
-  if (!shown.length){ listHtml = L.innerHTML = `<div class="status">Eşleşen rapor yok.</div>`; return; }
+  const T = $("#listTop"), th = listTop(); if (T && T.dataset.html !== th){ T.innerHTML = th; T.dataset.html = th; }
+  const words = trLow(listFilter).split(/\s+/).filter(Boolean), kt = kindTest[listKind] || kindTest.all;
+  const shown = reports.filter(r => kt(r) && (!words.length || (h => words.every(w => h.includes(w)))(listHay(r))));
+  if (!shown.length){ listHtml = L.innerHTML = `<div class="status">${listKind !== "all" ? "Bu filtrede rapor yok." : "Eşleşen rapor yok."}</div>`; return; }
   // long lists: draw the newest ones (always including the open report); the rest on request or by search
-  const cut = (words.length || listAll || shown.length <= LIST_MAX) ? shown : shown.filter((r, i) => i < LIST_MAX || r.id === currentId);
+  const cut = (words.length || listKind !== "all" || listAll || shown.length <= LIST_MAX) ? shown : shown.filter((r, i) => i < LIST_MAX || r.id === currentId);
   const html = cut.map(r => `<button type="button" class="item" data-id="${esc(r.id)}" aria-current="${r.id===currentId}">
     <b>${esc(r.patientName || r.patientRef || "(isimsiz)")}</b>
-    ${(r.selectedTemplates||[]).length ? `<span class="op">${esc(r.selectedTemplates.join(", "))}</span>` : ""}
+    ${(r.calName || (r.selectedTemplates||[]).length) ? `<span class="op">${esc(r.calName || r.selectedTemplates.join(", "))}</span>` : ""}
+    ${listMarks(r)}
     <span>${r.surgeryDate ? "Ameliyat " + esc(dmy(r.surgeryDate)) + " · " : ""}${fmt(r.createdAt)} · <span class="pill ${r.status==="final"?"final":"draft"}">${r.status==="final"?"kesin":"taslak"}</span>${jobs[r.id] ? ` <span class="pill run">hazırlanıyor…</span>` : fresh[r.id] ? ` <span class="pill ready">rapor hazır</span>` : genErr[r.id] ? ` <span class="pill fail">oluşturulamadı</span>` : ""}${epiJobs[r.id] ? ` <span class="pill run">epikriz…</span>` : (r.epi && r.epi.text) ? ` <span class="pill">epikriz</span>` : ""}</span></button>`).join("") + (cut.length < shown.length ? `<button type="button" class="b" id="listMore" style="width:100%;margin-top:6px">Daha eski ${shown.length - cut.length} raporu göster</button>` : "");
   if (html !== listHtml) listHtml = L.innerHTML = html;
 }
@@ -1215,18 +1418,21 @@ function renderMain(){
   if (!r){
     mainHtml = "";
     M.innerHTML = `<section class="panel empty"><h2>Raporlarınız burada görünecek</h2>
-      <div class="status">Bir vakaya başlamak için “Yeni rapor” düğmesine basın.</div>
-      <ol><li>Hasta adı soyadı, ameliyat tarihi, protokol no ve kiloyu girin; History and indication bölümünü doldurun.</li><li>İsterseniz şablon(lar)ı seçin, vaka bilgisini dikte edin veya yapıştırın.</li><li>“Raporu oluştur”: Claude raporu şablona işler, eksik alanları ve cerrah kontrolü uyarılarını listeler.</li><li>Kontrol edip “Kesinleştir”. Sonrasında yalnızca ek not (addendum) eklenebilir.</li></ol></section>`;
+      <div class="status">Bir vakaya başlamak için “Yeni rapor” düğmesine basın ya da soldaki “Takvimden vaka aç” ile günün ameliyatlarını getirin.</div>
+      <ol><li><b>Hasta:</b> kimlik, öykü, özgeçmiş, Caprini; kalıp ya da şablon seçin.</li><li><b>Muayene:</b> bulgular, sınıflandırma, ön tanı.</li><li><b>Ameliyat:</b> implant, hızlı giriş, vaka bilgisi; “Raporu oluştur”.</li><li><b>Rapor:</b> kontrol edip “Kesinleştir”. Sonrasında yalnızca ek not eklenebilir.</li><li><b>Epikriz</b> ve hasta talimatı; <b>Hesap:</b> vaka türü ve hakediş.</li></ol></section>`;
     return;
   }
-  const locked = r.status === "final", busy = !!jobs[r.id];
-  const f = tplFilter.toLocaleLowerCase("tr");
-  const tplSet = (f || isOpen(r,"tpl")) ? null : new Set([...r.selectedTemplates, ...freqTemplates()]);
-  const chips = TITLES.filter(t => tplSet ? tplSet.has(t) : t.toLocaleLowerCase("tr").includes(f)).map(t =>
-    `<button type="button" class="chip" data-tpl="${esc(t)}" aria-pressed="${r.selectedTemplates.includes(t)}" ${locked?"disabled":""}>${esc(t)}</button>`).join("");
-  let h = `<div class="note">Girilen hasta bilgileri raporu oluşturmak için Claude’a gönderilir; kayıtlar yalnızca size özel saklanır.</div>
+  const locked = r.status === "final", busy = !!jobs[r.id], step = stepOf(r);
+  let h = `<nav class="steps" aria-label="Adımlar">${STEPS.map(([k, l], i) => `<button type="button" class="stepbtn" data-step="${k}" aria-current="${step === k ? "step" : "false"}"><span class="sn">${i + 1}</span>${l}${stepMark(r, k)}</button>`).join("")}</nav>`;
+  if (step === "hasta"){
+    const f = tplFilter.toLocaleLowerCase("tr");
+    const tplSet = (f || isOpen(r,"tpl")) ? null : new Set([...r.selectedTemplates, ...freqTemplates()]);
+    const chips = TITLES.filter(t => tplSet ? tplSet.has(t) : t.toLocaleLowerCase("tr").includes(f)).map(t =>
+      `<button type="button" class="chip" data-tpl="${esc(t)}" aria-pressed="${r.selectedTemplates.includes(t)}" ${locked?"disabled":""}>${esc(t)}</button>`).join("");
+    h += `<div class="note">Girilen hasta bilgileri raporu oluşturmak için Claude’a gönderilir; kayıtlar yalnızca size özel saklanır.</div>
   <section class="panel">
     ${r.copiedFrom && !r.report ? `<div class="note">Kimlik, boy ve özgeçmiş seçimleri ${esc(r.copiedFrom)} tarihli rapordan alındı. Kilo, protokol no, öykü ve ameliyat bilgisi alınmadı. Özgeçmişi güncelleyin: önceki ameliyatı “Geçirilmiş ameliyat”a ekleyin, ilaçları kontrol edin.</div>` : ""}
+    ${r.calTitle && !r.report ? `<div class="status">Takvimden açıldı: “${esc(r.calTitle)}”. Adı, kalıbı ve firmayı kontrol edin.</div>` : ""}
     ${barcodeBlock(r, locked)}
     <div class="row">
       <div><label for="patientName">Patient name and surname</label><input id="patientName" autocomplete="off" value="${esc(r.patientName||"")}" ${locked?"disabled":""}></div>
@@ -1247,10 +1453,10 @@ function renderMain(){
       <textarea id="history" class="mono" style="min-height:110px" ${(locked||r.report)?"readonly":""}>${esc(r.history||"")}</textarea>${(locked||r.report) ? "" : termBtn("history") + termPanel("history")}
       ${(!(locked || r.report) && HABITS.some(([k]) => !((r.habits||{})[k]||{}).status)) ? `<div class="btns" style="margin-top:8px"><button class="b" id="habAllNo" type="button">Özgeçmiş: seçilmeyenlerin hepsi “yok”</button></div>` : ""}
       <details class="caprini" data-sec="hab" ${isOpen(r,"hab")?"open":""}><summary><span>Özgeçmiş</span> <span class="hint">${esc(habitsSummary(r))}</span></summary><div class="cap-body">
-      <div class="habits">${HABITS.map(([k,label,opts,ph]) => { const h = (r.habits||{})[k] || {}; const ro = locked || !!r.report; return `<div class="habit">
+      <div class="habits">${HABITS.map(([k,label,opts,ph]) => { const hb = (r.habits||{})[k] || {}; const ro = locked || !!r.report; return `<div class="habit">
         <span class="habit-name">${label}</span>
-        <div class="seg" role="group" aria-label="${label}">${opts.map(([v,vl]) => `<button type="button" class="chip" data-habit="${k}" data-val="${v}" aria-pressed="${h.status===v}" ${ro?"disabled":""}>${vl}</button>`).join("")}</div>
-        ${(h.status && h.status!=="yok") ? `<input id="habit-${k}" class="habit-detail" aria-label="${label} ayrıntı" placeholder="${esc(ph[h.status]||"")}" value="${esc(h.detail||"")}" ${ro?"disabled":""}>` : ""}
+        <div class="seg" role="group" aria-label="${label}">${opts.map(([v,vl]) => `<button type="button" class="chip" data-habit="${k}" data-val="${v}" aria-pressed="${hb.status===v}" ${ro?"disabled":""}>${vl}</button>`).join("")}</div>
+        ${(hb.status && hb.status!=="yok") ? `<input id="habit-${k}" class="habit-detail" aria-label="${label} ayrıntı" placeholder="${esc(ph[hb.status]||"")}" value="${esc(hb.detail||"")}" ${ro?"disabled":""}>` : ""}
       </div>`; }).join("")}</div>
       <div class="status">Seçim yapılmayan madde raporda “……” olarak kalır.</div></div></details>
       ${capriniBlock(r, locked || !!r.report)}
@@ -1262,23 +1468,33 @@ function renderMain(){
       <div class="chips" ${tplSet ? 'style="max-height:none"' : ""}>${chips || '<span class="status">Eşleşen şablon yok.</span>'}</div>
       ${(locked || f) ? "" : `<div class="btns" style="margin-top:8px"><button class="b" id="tplAll" type="button">${isOpen(r,"tpl") ? "Yalnız sık kullandıklarım" : `Tüm şablonlar (${TITLES.length})`}</button></div>`}
     </div>
+    ${stepNav(r, step)}
+  </section>`;
+  } else if (step === "muayene"){
+    const ex = examBlock(r, locked), cl = clsBlock(r, locked);
+    h += `<section class="panel">
+    ${!(r.selectedTemplates||[]).length ? `<div class="note">Muayene kartları seçilen işleme göre gelir. Önce “Hasta” adımında kalıp ya da şablon seçin.</div>` : ""}
+    ${ex}${cl}
     ${icdBlock(r, locked)}
-    ${caseBlock(r)}
+    ${stepNav(r, step)}
+  </section>`;
+  } else if (step === "ameliyat"){
+    h += `<section class="panel">
     ${implantBlock(r, locked)}
     ${quickBlock(r, locked)}
-    ${examBlock(r, locked)}
-    ${clsBlock(r, locked)}
     <div>
       <label for="dictation">Vaka bilgisi <span class="hint">dikte, not veya serbest metin; tablette klavyedeki mikrofonla sesli dikte edebilirsiniz</span></label>
       <textarea id="dictation" class="mono" style="min-height:170px" ${(locked||r.report)?"readonly":""}>${esc(r.dictation)}</textarea>${(locked||r.report) ? "" : termBtn("dictation") + termPanel("dictation")}
     </div>
-    ${!r.report ? `<div class="btns gobar"><button class="b primary" id="genBtn" type="button" ${busy?"disabled":""}>Raporu oluştur</button>${busy?`<span class="status">Claude raporu hazırlıyor…</span><span class="status" id="elapsed">${elapsedTxt(r)}</span><button class="b" id="stopBtn" type="button">Durdur</button>`:""}</div>
+    ${!r.report ? `${precheckHtml(r)}<div class="btns gobar"><button class="b primary" id="genBtn" type="button" ${busy?"disabled":""}>Raporu oluştur</button>${busy?`<span class="status">Claude raporu hazırlıyor…</span><span class="status" id="elapsed">${elapsedTxt(r)}</span><button class="b" id="stopBtn" type="button">Durdur</button>`:""}</div>
     ${busy ? `<div class="status">Beklemeniz gerekmiyor: “+ Yeni rapor” ile ya da listeden başka hastaya geçebilirsiniz. Sayfayı kapatmayın ve bu hastanın formunu değiştirmeyin.</div>` : ""}
     <label class="fastrow"><input type="checkbox" id="fastChk" ${fastMode()?"checked":""}> Hızlı mod <span class="hint">daha kısa düşünür; sonucu daha dikkatli kontrol edin</span></label>
-    ${busy?`<pre id="live" class="live" ${jobs[r.id].text ? "" : "hidden"} aria-live="off">${esc(jobs[r.id].text)}</pre>`:""}` : ""}
+    ${busy?`<pre id="live" class="live" ${jobs[r.id].text ? "" : "hidden"} aria-live="off">${esc(jobs[r.id].text)}</pre>`:""}` : `<div class="status">Rapor oluşturuldu; bu alanlar artık salt okunur. Eksikleri “Rapor” adımında “Eksikleri ekle” ile ekleyin.</div>${stepNav(r, step)}`}
     ${(errorMsg || (!r.report && genErr[r.id])) ? `<div class="err" role="alert">${esc(errorMsg || genErr[r.id])}</div>` : ""}
   </section>`;
-  if (r.report){
+  } else if (step === "rapor"){
+    if (!r.report) h += `<section class="panel"><div class="status">Henüz rapor yok. “Ameliyat” adımında “Raporu oluştur”a basın.</div><div class="btns"><button class="b" type="button" data-step="ameliyat">← Ameliyat</button></div></section>`;
+    else {
     h += `<section class="panel">
       <h2 class="sec">Rapor <span class="pill ${locked?"final":"draft"}">${locked?"kesinleşti "+fmt(r.finalizedAt):"taslak"}</span></h2>
       <div class="btns">
@@ -1310,10 +1526,17 @@ function renderMain(){
       <div><label for="addText">Ek not</label><textarea id="addText" style="min-height:90px">${esc(drafts[r.id+":addText"]||"")}</textarea></div>
       <div class="btns"><button class="b primary" id="addBtn" type="button">Ek not ekle</button></div></section>`;
     }
-    h += epiBlock(r);
+    h += stepNav(r, step);
+    }
+  } else if (step === "epikriz"){
+    h += r.report ? epiBlock(r, true) + stepNav(r, step) : `<section class="panel"><div class="status">Epikriz ameliyat raporundan hazırlanır. Önce raporu oluşturun.</div><div class="btns"><button class="b" type="button" data-step="ameliyat">← Ameliyat</button></div></section>`;
+  } else {
+    h += `<section class="panel">${caseBlock(r, true)}</section>`;
   }
   if (h === mainHtml && M.firstChild) return;   // nothing changed (e.g. the echo of our own save): keep the DOM, focus and scroll as they are
-  M.innerHTML = h; mainHtml = h;
+  const stepChanged = M.dataset.step !== step || M.dataset.rid !== r.id;
+  M.innerHTML = h; mainHtml = h; M.dataset.step = step; M.dataset.rid = r.id;
+  if (stepChanged && matchMedia("(max-width:700px)").matches) M.scrollIntoView({block: "start"});
   if (active){ const el = document.getElementById(active); if (el){ el.focus(); try { if (sel != null) el.setSelectionRange(sel, sel); } catch {} } }
 }
 
@@ -1964,6 +2187,11 @@ document.addEventListener("click", e => {
   if (t.dataset.cases) return copyCases(t.dataset.cases);
   if (t.dataset.termscan) return termRun(t.dataset.termscan);
   if (t.dataset.preset) return applyPreset(t.dataset.preset);
+  if (t.dataset.step){ const r = cur(); if (r){ ui[r.id + ":step"] = t.dataset.step; renderMain(); } return; }
+  if (t.dataset.goto != null) return gotoField(+t.dataset.goto);
+  if (t.dataset.lkind){ listKind = listKind === t.dataset.lkind && t.dataset.lkind !== "all" ? "all" : t.dataset.lkind; listAll = false; railOpen = true; return render(); }
+  if (t.id === "calGet") return CAL.cals ? calFetch() : calLoadCals();
+  if (t.id === "calMake") return calCreate();
   if (t.dataset.feecalc) return calcFee();
   if (t.dataset.feeno){ const r = cur(); if (r) delete feeProp[r.id]; return renderMain(); }
   if (t.dataset.feeok){ const r = cur(), P = r && feeProp[r.id]; if (P && P.fee != null){ delete feeProp[r.id]; flush(); save(r, {fee: String(P.fee), feeNote: P.hesap}); flash("Hakediş yazıldı"); } return; }
@@ -2052,6 +2280,9 @@ document.addEventListener("change", e => {
   if (e.target.dataset && e.target.dataset.stdon){ stdEdit(e.target.dataset.stdon, (L, i) => { L[i].on = e.target.checked; }); showSettings(true); return; }
   if (e.target.dataset && e.target.dataset.stdtxt){ if (!e.target.value.trim()){ stdEdit(e.target.dataset.stdtxt, (L, i) => L.splice(i, 1)); showSettings(true); } else showSettings(); return; }
   if (e.target.dataset && e.target.dataset.termon != null){ const p = termProps && termProps.list[+e.target.dataset.termon]; if (p) p.on = e.target.checked; return; }
+  if (e.target.dataset && e.target.dataset.calpick){ CAL.pick[e.target.dataset.calpick] = e.target.checked; return showCal(true); }
+  if (e.target.id === "calSel"){ CAL.id = e.target.value; CAL.events = null; try { localStorage.setItem("calId", CAL.id); } catch {} return showCal(true); }
+  if (e.target.id === "calDate"){ CAL.date = e.target.value || null; CAL.events = null; return showCal(true); }
   if (e.target.id === "caseMonth"){ ui.caseMonth = e.target.value || null; showCases(true); return; }
   if (e.target.id === "fastChk"){ try { localStorage.setItem("fastMode", e.target.checked ? "1" : "0"); } catch {} return; }
   if (/^imp(Cam|File)-[RL]$/.test(e.target.id)){ const f = e.target.files && e.target.files[0]; if (f) readImplant(e.target.id.slice(-1), f); return; }
@@ -2064,7 +2295,7 @@ render();
   if (!window.claude || !claude.use){ $("#dbStatus").textContent = "claude.ai dışında açıldı: Claude ve kayıt kullanılamaz."; return; }
   showSettings(); showDict(true);
   claude.use("downloads").then(d => { downloads = d; if (d){ renderMain(); showCases(true); } }).catch(() => {});
-  claude.use("mcp").then(m => { mcpNs = m; if (m) renderMain(); }).catch(() => {});
+  claude.use("mcp").then(m => { mcpNs = m; if (m) renderMain(); showCal(true); }).catch(() => { showCal(true); });
   sample = await claude.use("sample");
   if (sample){ try { const L = await sample.limits(); imagesOk = !!(L && L.images); } catch { imagesOk = false; } render(); }
   const user = await claude.use("user");
