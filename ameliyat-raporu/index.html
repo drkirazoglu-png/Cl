@@ -195,6 +195,10 @@ details.epi>summary h2{display:inline-flex}
 details.epi[open]>summary{margin-bottom:4px}
 .epibody{display:flex;flex-direction:column;gap:12px;min-width:0}
 .patbox{background:var(--sunk)}
+.termbtn{margin-top:6px;font-size:12px!important;padding:5px 10px!important}
+.termpanel{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px;display:flex;flex-direction:column;gap:6px;background:var(--surface)}
+.termrow{display:flex;gap:8px;align-items:center;font-weight:400;font-size:13px;margin:0}
+.termrow input{width:18px;height:18px;flex:none}
 .doclink{font-size:13px;font-weight:600;color:var(--accent);align-self:center}
 </style>
 
@@ -224,6 +228,16 @@ details.epi[open]>summary{margin-bottom:4px}
       <details class="std" id="caseBox">
         <summary>Vaka listesi (aylık)</summary>
         <div id="caseList"></div>
+      </details>
+      <details class="std" id="dictBox">
+        <summary>Terim sözlüğüm (Wispr)</summary>
+        <div class="status" id="dictCount"></div>
+        <label for="dictTA">Terimler <span class="hint">her satıra bir terim</span></label>
+        <textarea id="dictTA" rows="8" class="mono" spellcheck="false"></textarea>
+        <label for="dictFixTA">Düzeltmelerim <span class="hint">her satıra: yanlış → doğru</span></label>
+        <textarea id="dictFixTA" rows="4" class="mono" spellcheck="false" placeholder="hemovak → Hemovac"></textarea>
+        <div class="btns" style="margin-top:6px"><button class="b" type="button" id="dictCopy">Wispr için kopyala</button></div>
+        <div class="status">“Terim kontrolü” bu listeyle yanlış yazılmış terimleri bulur; Claude da dikteyi bu listeye göre anlar. Değişiklik kendiliğinden kaydedilir.</div>
       </details>
       <input id="listFilter" type="search" placeholder="Hasta, tarih veya işlem ara…" aria-label="Raporlarda ara" autocomplete="off">
       <div class="list" id="list"></div>
@@ -308,7 +322,7 @@ function kbFor(r, text){
   if (blk.length) out += `\n=== ORTAK VERİ BLOKLARI ===\n${blk.join("\n")}`;
   if (sel.length !== 1){ const k2 = secKey("Standart kombinasyonlar"); out += `\n=== KOMBİNE AMELİYAT (çerçeve yazılmaz; yalnız kombinasyon bilgisi) ===\n${k2?SECT[k2]:""}`; }
   if (sel.length) out += `\n=== METNİ GÖNDERİLMEYEN DİĞER ŞABLON BAŞLIKLARI ===\n${TITLES.filter(t => !want.has(t)).join(" | ")}`;
-  return out;
+  return out + dictPrompt();
 }
 function parseOut(text){
   const t = String(text||"").replace(/^```[a-z]*\n?|```\s*$/g,"");
@@ -390,7 +404,7 @@ function stdAdd(scope, body){ body = String(body||"").trim(); if (!body) return 
   queueSettings(); return true; }
 function queueSettings(){ const m = $("#stdMsg"); if (m) m.textContent = "Kaydediliyor…"; clearTimeout(stdT); stdT = setTimeout(saveSettings, 800); }
 async function saveSettings(){ clearTimeout(stdT); stdT = null; const m = $("#stdMsg");
-  try { if (col) await col.doc("_settings").set({createdAt:"0", v: STD_VER, defaults: settings.defaults, omit: settings.omit, base: STD_DEFAULT, exam: examCfg, epiSurgeon, updatedAt:new Date().toISOString()}); if (m) m.textContent = col ? "Kaydedildi; yeni raporlarda kullanılacak." : "Bu oturum için kaydedildi."; }
+  try { if (col) await col.doc("_settings").set({createdAt:"0", v: STD_VER, defaults: settings.defaults, omit: settings.omit, base: STD_DEFAULT, exam: examCfg, epiSurgeon, dict: dictText, dictFix: dictFixText, updatedAt:new Date().toISOString()}); if (m) m.textContent = col ? "Kaydedildi; yeni raporlarda kullanılacak." : "Bu oturum için kaydedildi."; }
   catch(e){ if (m) m.textContent = "Kaydedilemedi: " + (e && e.code || "hata"); } }
 let reports = [];          // from db
 let currentId = null;
@@ -652,6 +666,97 @@ async function exportPdf(kind){
   catch { flash("PDF oluşturulamadı. “Metin indir” kullanılabilir."); return; }
   return saveFile(fileBase(r, DOCK[k].file) + ".pdf", blob);
 }
+const DICT_DEFAULT = "blefaroplasti\nüst blefaroplasti\nalt blefaroplasti\nsubsiliyer insizyon\ntranskonjonktival\nkantopeksi\nkantoplasti\nlateral kantotomi\nkantolizis\nMRD1\nMRD2\nlevator fonksiyonu\nlevator aponevrozu\nHering testi\nsnap-back testi\ndistraksiyon testi\nnegatif vektör\nBell fenomeni\nSchirmer testi\nkemozis\nektropiyon\nentropiyon\nlagoftalmus\nskleral show\ntarsal plak\norbital septum\narcus marginalis\nretrobulber hematom\ntear trough\nlid-cheek junction\nSOOF\nROOF\nmalar fat pad\nmalar yastık\nORL\norbital retaining ligament\nMcGregor's patch\nzigomatik ligament\nmasseterik ligament\nmandibular ligament\norta yüz germe\nmidface lift\ntemporal lift\nkaş kaldırma\nendoskopik alın germe\nface lift\nritidektomi\nderin plan face lift\ndeep plane\nSMAS\nSMAS plikasyonu\nSMASektomi\nMACS lift\nplatisma\nplatismaplasti\nboyun germe\nsubmental liposuction\ntemporoparietal fasya\nTPF\nderin temporal fasya\nsüperior temporal septum\nsentinel ven\nfrontal sinir\nfasiyal sinir\nmarjinal mandibular sinir\nbukkal yağ\nbişektomi\nsubperiostal disseksiyon\nsubgaleal\nperiost elevatörü\nrinoplasti\nseptorinoplasti\nrevizyon rinoplasti\nkapalı rinoplasti\naçık rinoplasti\npreservation rinoplasti\nkolumella\ntranskolumellar insizyon\nmarjinal insizyon\ninterkartilajinöz insizyon\nlateral krus\nmedial krus\nmiddle krus\nalar kıkırdak\nüst lateral kıkırdak\nseptum\nseptoplasti\nkaudal septum\nspreader greft\nspreader flep\nkolumellar strut\nseptal extension greft\nalar rim greft\nlateral krural strut\nshield greft\ntip greft\nkostal kıkırdak\nkonka kıkırdağı\ndiced cartilage\nDCF\nhump rezeksiyonu\nosteotomi\nlateral osteotomi\nmedial osteotomi\npiezo\npiezoelektrik cerrahi\nnazal valv\nalar base rezeksiyonu\nWeir eksizyonu\nnazofrontal açı\nnazolabial açı\ntip projeksiyonu\ntip rotasyonu\nsupratip\nradix\nrinion\nnazion\nkonka redüksiyonu\ntürbinat\notoplasti\nMustardé sütürü\nFurnas sütürü\nmentoplasti\ngenioplasti\nçene implantı\nliposuction\nliposakşın\nvaser liposuction\nPAL liposuction\nlazer lipoliz\n360 liposuction\nrevizyon liposuction\nyüksek tanımlı liposuction\nHD lipo\ntümesan infiltrasyon\ntümesan solüsyon\nKlein solüsyonu\nsüperwet teknik\nkanül\naspirasyon\naspirat\nsupranatant\ninfranatant\npinch testi\nJ-Plasma\nRenuvion\nBodyTite\nradyofrekans\nkoltuk altı\naksiller\nbrakioplasti\nkol germe\nuyluk germe\nmedial uyluk germe\nabdominoplasti\nmini abdominoplasti\nfleur-de-lis abdominoplasti\nlipoabdominoplasti\nrektus diastazı\nrektus plikasyonu\numbilikoplasti\ngöbek transpozisyonu\nSkarpa fasyası\nseroma\ndren\nHemovac\nprogresif gerilim sütürü\nbody contouring\nalt vücut germe\nbelt lipektomi\nBBL\nbrazilian butt lift\nyağ grefti\nyağ enjeksiyonu\nlipofilling\nlipotransfer\nnanofat\nmikrofat\nColeman tekniği\ngluteal augmentasyon\ngluteoplasti\nmamoplasti\naugmentasyon mamoplasti\nredüksiyon mamoplasti\nmastopeksi\naugmentasyon mastopeksi\nmeme implantı\nsilikon implant\nanatomik implant\nyuvarlak implant\nsubglandüler\nsubpektoral\nsubfasyal\ndual plan\ninframammarian\ninframammarian katlantı\nperiareolar\ntransaksiller\nwise pattern\nters T\nvertikal mamoplasti\nLejour\nHall-Findlay\nsüperomedial pedikül\ninferior pedikül\nNAC\nmeme başı areola kompleksi\nareola redüksiyonu\nkapsüler kontraktür\nBaker sınıflaması\nkapsülektomi\nkapsülotomi\nBIA-ALCL\njinekomasti\nsubkutan mastektomi\nptozis\nRegnault sınıflaması\nmeme rekonstrüksiyonu\ndoku genişletici\nexpander\nDIEP flep\nTRAM flep\nlatissimus dorsi flep\nADM\naselüler dermal matriks\nlabioplasti\nlabiaplasti\nvajinoplasti\nskar revizyonu\nZ-plasti\nW-plasti\nkeloid\nhipertrofik skar\nlokal flep\nrotasyon flebi\ntranspozisyon flebi\nilerletme flebi\nbilobe flep\nrhomboid flep\ntam kat deri grefti\nkısmi kat deri grefti\nhemostaz\nbipolar koter\nmonopolar koter\nhiyalüronik asit\nbotulinum toksini\nPRP\nintradermal sütür\nsubkütiküler sütür\nVicryl\nVicryl Rapide\nMonocryl\nPDS\nProlene\nEthilon\nStratafix\nQuill\nsteri-strip\nfibrin yapıştırıcı\nTisseel\ntraneksamik asit\nlidokain\nmarkain\nbupivakain\nadrenalin\nsefazolin\nenoksaparin\nCaprini skoru\nderin ven trombozu\npulmoner emboli\nkompresyon korsesi\nvenöz tromboemboli\ngenel anestezi\nsedasyon\nlokal anestezi\npreoperatif\npostoperatif\nintraoperatif\nekimoz\nödem\nhematom\nnekroz\nenfeksiyon\ndehisens\nparestezi";
+// ---- surgeon's term dictionary (from the Wispr Flow list): term check on dictated fields + context for Claude ----
+let dictText = DICT_DEFAULT, dictFixText = "";
+const dictTerms = () => dictText.split("\n").map(x => x.trim()).filter(x => x && !x.startsWith("#"));
+const dictFixes = () => dictFixText.split("\n").map(l => l.split(/\s*(?:→|->|=>)\s*/)).filter(p => p.length === 2 && p[0].trim() && p[1].trim()).map(p => [p[0].trim(), p[1].trim()]);
+const TR_FOLD = {ç:"c", ş:"s", ğ:"g", ı:"i", ö:"o", ü:"u", â:"a", î:"i", é:"e"};
+// spelling-insensitive key: Turkish letters folded, k/c/q and similar sounds merged, doubled letters collapsed
+const normT = s => String(s).toLocaleLowerCase("tr").replace(/[çşğıöüâîé]/g, c => TR_FOLD[c]).replace(/ph/g, "f").replace(/th/g, "t").replace(/[cq]/g, "k").replace(/w/g, "v").replace(/x/g, "ks").replace(/[^a-z0-9]+/g, " ").replace(/([a-z])\1+/g, "$1").trim();
+function lev(a, b, max){
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({length: b.length + 1}, (_, j) => j);
+  for (let i = 1; i <= a.length; i++){
+    const curRow = [i]; let best = i;
+    for (let j = 1; j <= b.length; j++){ curRow[j] = Math.min(prev[j] + 1, curRow[j-1] + 1, prev[j-1] + (a[i-1] === b[j-1] ? 0 : 1)); best = Math.min(best, curRow[j]); }
+    if (best > max) return max + 1; prev = curRow;
+  }
+  return prev[b.length];
+}
+let dictIdx = null, dictIdxKey = "";
+function dictIndex(){
+  if (dictIdx && dictIdxKey === dictText) return dictIdx;
+  const byNorm = new Map(), list = [];
+  for (const t of dictTerms()){ const n = normT(t); if (!n) continue; if (!byNorm.has(n)) byNorm.set(n, []); byNorm.get(n).push(t); list.push({t, n, w: n.split(" ").length}); }
+  dictIdx = {byNorm, list}; dictIdxKey = dictText; return dictIdx;
+}
+const sameWord = (a, b) => a.toLocaleLowerCase("tr") === b.toLocaleLowerCase("tr");
+const isAcro = t => /^[A-ZÇĞİÖŞÜ0-9\-]{2,}$/.test(t);
+// proposals only; nothing changes until the surgeon applies them
+function termScan(text){
+  const out = [], taken = [], free = (s, e) => !taken.some(([a, b]) => s < b && e > a), add = (s, e, from, to, why) => { const up = c => c.toLocaleUpperCase("tr"); if (from[0] && from[0] === up(from[0]) && to[0] !== up(to[0]) && !isAcro(to)) to = up(to[0]) + to.slice(1); if (from === to || !free(s, e)) return; taken.push([s, e]); out.push({s, e, from, to, why, on: true}); };
+  for (const [wrong, right] of dictFixes()){
+    const re = new RegExp("(^|[^\\p{L}\\p{N}])(" + wrong.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")(?![\\p{L}\\p{N}])", "giu"); let m;
+    while ((m = re.exec(text))){ const s = m.index + m[1].length; add(s, s + m[2].length, m[2], right, "düzeltme listeniz"); }
+  }
+  const {byNorm, list} = dictIndex(), toks = [...text.matchAll(/[\p{L}\p{N}][\p{L}\p{N}'’\-]*/gu)].map(m => ({s: m.index, e: m.index + m[0].length, w: m[0]}));
+  for (const n of [3, 2, 1]){
+    for (let i = 0; i + n <= toks.length; i++){
+      const s = toks[i].s, e = toks[i + n - 1].e, phrase = text.slice(s, e);
+      if (/[\n\r]/.test(phrase) || !free(s, e)) continue;
+      const np = normT(phrase); if (np.length < 4) continue;
+      const exact = byNorm.get(np);
+      if (exact){ if (exact.some(t => sameWord(t, phrase) && (!isAcro(t) || t === phrase))) { taken.push([s, e]); continue; } add(s, e, phrase, exact[0], "sözlük yazımı"); continue; }
+      if (n === 1 && np.length < 5) continue;
+      const max = np.length < 9 ? 1 : 2; let best = null, bd = max + 1;
+      for (const c of list){ if (c.w !== n || c.n[0] !== np[0]) continue; const d = lev(np, c.n, max); if (d < bd){ bd = d; best = c; } }
+      if (best && bd <= max && !byNorm.has(np)) add(s, e, phrase, best.t, "sözlüğe yakın");
+    }
+  }
+  return out.sort((a, b) => a.s - b.s);
+}
+function dictPrompt(){
+  const terms = dictTerms(), fx = dictFixes(); if (!terms.length && !fx.length) return "";
+  return `\n\n=== CERRAHIN TERİM SÖZLÜĞÜ (sesli dikte için) ===\nVaka bilgisi ve notlar sesli dikteyle yazılmış olabilir. Yanlış duyulmuş ya da yanlış yazılmış bir kelime aşağıdaki terimlerden birine AÇIKÇA karşılık geliyorsa o terim olarak anla ve raporda doğru tıbbi karşılığıyla yaz. Hangi terim olduğu açık değilse tahmin etme: alanı "……" bırak ve KONTROL'e iki olasılıkla yaz. Sözlük yalnızca yazım içindir; işlem, bulgu ya da değer kaynağı değildir.${fx.length ? "\nCerrahın düzeltmeleri (yanlış → doğru): " + fx.map(p => p[0] + " → " + p[1]).join(" ; ") : ""}\nTerimler: ${terms.join(" | ")}`;
+}
+// which form fields get a term check, and how a corrected value is written back
+const TERM_FIELDS = {
+  dictation: {sel: "#dictation", put: (r, v) => fieldChange("dictation", v)},
+  history: {sel: "#history", put: (r, v) => fieldChange("history", v)},
+  epiCourse: {sel: "#epiCourse", put: (r, v) => epiChange("course", v)},
+  extra: {sel: "#extra", put: (r, v) => { drafts[r.id + ":extra"] = v; }},
+};
+let termProps = null;   // {rid, field, text, list}
+function termBtn(field){ return `<button class="b termbtn" type="button" data-termscan="${field}" title="Sözlüğünüze göre yanlış yazılmış terimleri bulur; siz onaylamadan değiştirmez">Terim kontrolü</button>`; }
+function termPanel(field){
+  const r = cur(); if (!termProps || !r || termProps.rid !== r.id || termProps.field !== field) return "";
+  const L = termProps.list;
+  if (!L.length) return `<div class="status termpanel" role="status">Terim kontrolü: sözlüğünüze göre düzeltilecek terim bulunmadı. <button class="b" type="button" data-termclose="1">Kapat</button></div>`;
+  return `<div class="termpanel"><div class="flabel">Terim önerileri (${L.length}) <span class="hint">işareti kaldırdığınız değişmez</span></div>
+    ${L.map((p, i) => `<label class="termrow"><input type="checkbox" data-termon="${i}" ${p.on ? "checked" : ""}><span><s>${esc(p.from)}</s> → <b>${esc(p.to)}</b> <span class="hint">${esc(p.why)}</span></span></label>`).join("")}
+    <div class="btns"><button class="b primary" type="button" data-termapply="1">Seçilenleri uygula</button><button class="b" type="button" data-termclose="1">Kapat</button></div></div>`;
+}
+function termRun(field){
+  const r = cur(), F = TERM_FIELDS[field], el = F && $(F.sel); if (!r || !el) return;
+  termProps = {rid: r.id, field, text: el.value, list: termScan(el.value)}; renderMain();
+}
+function termApply(){
+  const r = cur(), P = termProps; if (!r || !P || P.rid !== r.id) return;
+  const F = TERM_FIELDS[P.field], el = $(F.sel); if (!el) return;
+  if (el.value !== P.text){ termProps = null; renderMain(); return flash("Metin değişmiş; terim kontrolünü yeniden çalıştırın."); }
+  let v = P.text; for (const p of [...P.list].filter(p => p.on).sort((a, b) => b.s - a.s)) v = v.slice(0, p.s) + p.to + v.slice(p.e);
+  const n = P.list.filter(p => p.on).length; termProps = null;
+  F.put(r, v); el.value = v; renderMain(); flash(n + " terim düzeltildi");
+}
+function showDict(force){
+  const box = $("#dictBox"); if (!box) return;
+  const a = $("#dictTA"), b = $("#dictFixTA");
+  if (a && (force || document.activeElement !== a)) a.value = dictText;
+  if (b && (force || document.activeElement !== b)) b.value = dictFixText;
+  const c = $("#dictCount"); if (c) c.textContent = dictTerms().length + " terim · " + dictFixes().length + " düzeltme";
+}
+
 // ---- shared runner for the epicrisis and patient-instruction jobs ----
 async function runJob(store, key, rid, content, liveSel, elapsedSel){
   const job = store[key] = {ctl: new AbortController(), t0: Date.now(), text: ""};
@@ -910,7 +1015,7 @@ ${(e.meds||"").trim() || "verilmedi"}
 === KONTROL RANDEVUSU ===
 ${(e.followup||"").trim() || "verilmedi"}`;
   try {
-    const res = await runJob(epiJobs, id, id, EPI_RULES + "\n\n# GÖREV\n" + task, "#epiLive", "#epiElapsed");
+    const res = await runJob(epiJobs, id, id, EPI_RULES + dictPrompt() + "\n\n# GÖREV\n" + task, "#epiLive", "#epiElapsed");
     const d = parseOut(res && res.text);
     if (!d.report) throw {code:"empty_completion"};
     const checks = d.checks.filter(c => !/lidok|lidoca/i.test(c) && !(r.status !== "final" && /kesinleş/i.test(c)));
@@ -944,7 +1049,7 @@ function epiBlock(r){
       <div><label for="epiDischarge">Taburcu tarihi</label><input id="epiDischarge" data-epi="discharge" type="date" value="${esc(epiVal(r,"discharge"))}"></div>
       <div><label for="epiSurgeon">Sorumlu cerrah <span class="hint">imza satırı; hatırlanır</span></label><input id="epiSurgeon" autocomplete="off" value="${esc(epiSurgeon)}"></div>
     </div>
-    <div><label for="epiCourse">Postop seyir <span class="hint">dikte edin: mobilizasyon, dren çıkışı / çekilmesi, ağrı, vital bulgular, yara, kan sayımı…</span></label><textarea id="epiCourse" data-epi="course" class="mono" style="min-height:100px">${esc(e.course||"")}</textarea></div>
+    <div><label for="epiCourse">Postop seyir <span class="hint">dikte edin: mobilizasyon, dren çıkışı / çekilmesi, ağrı, vital bulgular, yara, kan sayımı…</span></label><textarea id="epiCourse" data-epi="course" class="mono" style="min-height:100px">${esc(e.course||"")}</textarea>${termBtn("epiCourse")}${termPanel("epiCourse")}</div>
     <div class="row" style="grid-template-columns:repeat(2,minmax(0,1fr))">
       <div><label for="epiMeds">Taburcu reçetesi <span class="hint">ilaç, doz, sıklık, süre; boşsa “……”</span></label><textarea id="epiMeds" data-epi="meds" class="mono" style="min-height:90px">${esc(e.meds||"")}</textarea></div>
       <div><label for="epiFollow">Kontrol randevusu <span class="hint">tarih / plan; boşsa standart takvim önerilir ve listelenir</span></label><textarea id="epiFollow" data-epi="followup" class="mono" style="min-height:90px">${esc(e.followup||"")}</textarea></div>
@@ -1033,7 +1138,7 @@ function renderMain(){
     </div>
     <div>
       <label for="history">History and indication <span class="hint">başvuru şikayeti / talebi, öykü, Caprini; özgeçmiş aşağıdaki seçimlerden</span></label>
-      <textarea id="history" class="mono" style="min-height:110px" ${(locked||r.report)?"readonly":""}>${esc(r.history||"")}</textarea>
+      <textarea id="history" class="mono" style="min-height:110px" ${(locked||r.report)?"readonly":""}>${esc(r.history||"")}</textarea>${(locked||r.report) ? "" : termBtn("history") + termPanel("history")}
       ${(!(locked || r.report) && HABITS.some(([k]) => !((r.habits||{})[k]||{}).status)) ? `<div class="btns" style="margin-top:8px"><button class="b" id="habAllNo" type="button">Özgeçmiş: seçilmeyenlerin hepsi “yok”</button></div>` : ""}
       <details class="caprini" data-sec="hab" ${isOpen(r,"hab")?"open":""}><summary><span>Özgeçmiş</span> <span class="hint">${esc(habitsSummary(r))}</span></summary><div class="cap-body">
       <div class="habits">${HABITS.map(([k,label,opts,ph]) => { const h = (r.habits||{})[k] || {}; const ro = locked || !!r.report; return `<div class="habit">
@@ -1058,7 +1163,7 @@ function renderMain(){
     ${clsBlock(r, locked)}
     <div>
       <label for="dictation">Vaka bilgisi <span class="hint">dikte, not veya serbest metin; tablette klavyedeki mikrofonla sesli dikte edebilirsiniz</span></label>
-      <textarea id="dictation" class="mono" style="min-height:170px" ${(locked||r.report)?"readonly":""}>${esc(r.dictation)}</textarea>
+      <textarea id="dictation" class="mono" style="min-height:170px" ${(locked||r.report)?"readonly":""}>${esc(r.dictation)}</textarea>${(locked||r.report) ? "" : termBtn("dictation") + termPanel("dictation")}
     </div>
     ${!r.report ? `<div class="btns gobar"><button class="b primary" id="genBtn" type="button" ${busy?"disabled":""}>Raporu oluştur</button>${busy?`<span class="status">Claude raporu hazırlıyor…</span><span class="status" id="elapsed">${elapsedTxt(r)}</span><button class="b" id="stopBtn" type="button">Durdur</button>`:""}</div>
     ${busy ? `<div class="status">Beklemeniz gerekmiyor: “+ Yeni rapor” ile ya da listeden başka hastaya geçebilirsiniz. Sayfayı kapatmayın ve bu hastanın formunu değiştirmeyin.</div>` : ""}
@@ -1090,7 +1195,7 @@ function renderMain(){
     if (!locked){
       h += `<section class="panel"><div><div class="flabel">Eksikleri ekle <span class="hint">tek bölüm seçerseniz yalnızca o bölüm yeniden yazılır: daha hızlıdır, diğer bölümler değişmez</span></div>
       ${(() => { const ss = splitSections(r.report); if (ss.length < 2) return ""; const c = ui[r.id+":sec"]; return `<div class="chips" style="max-height:none;margin:6px 0 8px"><button type="button" class="chip" data-sec-pick="all" aria-pressed="${c == null}" ${busy?"disabled":""}>Tüm rapor</button>${ss.map((x, i) => `<button type="button" class="chip" data-sec-pick="${i}" aria-pressed="${c === i}" ${busy?"disabled":""}>${esc(x.title)}</button>`).join("")}</div>`; })()}
-      ${genErr[r.id] ? `<div class="err" role="alert">${esc(genErr[r.id])}</div>` : ""}<label for="extra" class="vh">Eklenecek bilgi</label><textarea id="extra" style="min-height:90px">${esc(drafts[r.id+":extra"]||"")}</textarea></div>
+      ${genErr[r.id] ? `<div class="err" role="alert">${esc(genErr[r.id])}</div>` : ""}<label for="extra" class="vh">Eklenecek bilgi</label><textarea id="extra" style="min-height:90px">${esc(drafts[r.id+":extra"]||"")}</textarea>${termBtn("extra")}${termPanel("extra")}</div>
       <div class="btns"><button class="b primary" id="updBtn" type="button" ${busy?"disabled":""}>${ui[r.id+":sec"] != null ? "Bölümü güncelle" : "Raporu güncelle"}</button>${busy?`<span class="status">Claude güncelliyor…</span><span class="status" id="elapsed">${elapsedTxt(r)}</span><button class="b" id="stopBtn" type="button">Durdur</button>`:""}</div>${busy?`<pre id="live" class="live" ${jobs[r.id].text ? "" : "hidden"} aria-live="off">${esc(jobs[r.id].text)}</pre>`:""}</section>`;
     } else {
       h += `<section class="panel"><h2 class="sec">Ek not (addendum)</h2><div class="status">Kesinleşmiş metin değişmez; ek not ayrı bölüm olarak eklenir.</div>
@@ -1749,6 +1854,10 @@ document.addEventListener("click", e => {
   if (t.id === "patStop"){ const j = patJobs[currentId]; j && j.ctl.abort(); return; }
   if (t.dataset.patlang){ const r = cur(); if (r && r.epi){ cancelTimer("epi"); save(r, {epi: {...r.epi, patient: {...(r.epi.patient||{}), lang: t.dataset.patlang}}}); } return; }
   if (t.dataset.cases) return copyCases(t.dataset.cases);
+  if (t.dataset.termscan) return termRun(t.dataset.termscan);
+  if (t.dataset.termapply) return termApply();
+  if (t.dataset.termclose){ termProps = null; return renderMain(); }
+  if (t.id === "dictCopy"){ navigator.clipboard.writeText(dictTerms().join("\n")).then(() => flash("Terimler kopyalandı"), () => flash("Kopyalanamadı")); return; }
   if (t.dataset.casekind){ const r = cur(); if (r){ flush(); save(r, {caseKind: r.caseKind === t.dataset.casekind ? null : t.dataset.casekind}); } return; }
   if (t.dataset.epilang){ const r = cur(); if (r){ cancelTimer("epi"); save(r, {epi: {...(r.epi||{}), lang: t.dataset.epilang}}); } return; }
   if (t.dataset.id){ flush(); railOpen = null; setTimeout(toForm, 0); currentId = t.dataset.id; delete fresh[currentId]; errorMsg = ""; exifMsg = ""; labelMsg = ""; pendingConfirm = null; return render(); }
@@ -1798,6 +1907,8 @@ document.addEventListener("input", e => {
   if (el.id === "listFilter"){ listFilter = el.value; return renderList(); }
   if (el.id === "tplFilter"){ tplFilter = el.value; return renderMain(); }
   if (!r) return;
+  if (el.id === "dictTA"){ dictText = el.value; queueSettings(); showDict(); return; }
+  if (el.id === "dictFixTA"){ dictFixText = el.value; queueSettings(); showDict(); return; }
   if (el.id === "epiSurgeon"){ epiSurgeon = el.value; queueSettings(); return; }
   if (el.dataset && el.dataset.epi) return epiChange(el.dataset.epi, el.value);
   if (el.dataset && el.dataset.pat) return patChange(el.dataset.pat, el.value);
@@ -1822,6 +1933,7 @@ document.addEventListener("change", e => {
   if (e.target.dataset && e.target.dataset.cap){ const r = cur(); if (!r || r.status==="final" || r.report) return; const set = new Set(r.caprini||[]); e.target.checked ? set.add(e.target.dataset.cap) : set.delete(e.target.dataset.cap); return save(r, {caprini:[...set], capriniOpen:true}); }
   if (e.target.dataset && e.target.dataset.stdon){ stdEdit(e.target.dataset.stdon, (L, i) => { L[i].on = e.target.checked; }); showSettings(true); return; }
   if (e.target.dataset && e.target.dataset.stdtxt){ if (!e.target.value.trim()){ stdEdit(e.target.dataset.stdtxt, (L, i) => L.splice(i, 1)); showSettings(true); } else showSettings(); return; }
+  if (e.target.dataset && e.target.dataset.termon != null){ const p = termProps && termProps.list[+e.target.dataset.termon]; if (p) p.on = e.target.checked; return; }
   if (e.target.id === "caseMonth"){ ui.caseMonth = e.target.value || null; showCases(true); return; }
   if (e.target.id === "fastChk"){ try { localStorage.setItem("fastMode", e.target.checked ? "1" : "0"); } catch {} return; }
   if (/^imp(Cam|File)-[RL]$/.test(e.target.id)){ const f = e.target.files && e.target.files[0]; if (f) readImplant(e.target.id.slice(-1), f); return; }
@@ -1832,7 +1944,7 @@ render();
 // ---- capabilities ----
 (async () => {
   if (!window.claude || !claude.use){ $("#dbStatus").textContent = "claude.ai dışında açıldı: Claude ve kayıt kullanılamaz."; return; }
-  showSettings();
+  showSettings(); showDict(true);
   claude.use("downloads").then(d => { downloads = d; if (d){ renderMain(); showCases(true); } }).catch(() => {});
   claude.use("mcp").then(m => { mcpNs = m; if (m) renderMain(); }).catch(() => {});
   sample = await claude.use("sample");
@@ -1847,6 +1959,9 @@ render();
     if (!snap.metadata.fromCache){ clearTimeout(timer); $("#dbStatus").textContent = "Kayıtlar yalnızca size özel saklanıyor."; }
     const sdoc = snap.docs.find(d => d.id === "_settings");
     if (sdoc && !stdT){ const v = sdoc.data();
+      if (typeof v.dict === "string" && document.activeElement?.id !== "dictTA") dictText = v.dict;
+      if (typeof v.dictFix === "string" && document.activeElement?.id !== "dictFixTA") dictFixText = v.dictFix;
+      showDict();
       if (typeof v.epiSurgeon === "string" && document.activeElement?.id !== "epiSurgeon") epiSurgeon = v.epiSurgeon;
       if (v.exam && typeof v.exam === "object") examCfg = {off: {...(v.exam.off||{})}, add: {...(v.exam.add||{})}};
       if ((v.v||1) >= STD_VER) settings = {defaults: v.defaults||"", omit: v.omit||""};
