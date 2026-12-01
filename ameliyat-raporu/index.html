@@ -254,6 +254,7 @@ details.epi[open]>summary{margin-bottom:4px}
 .lm{font-style:normal;font-size:10px;font-weight:700;min-width:16px;text-align:center;padding:0 3px;border-radius:4px;border:1px solid var(--line);color:var(--muted);opacity:.6}
 .lm.on{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);opacity:1}
 .lm.part{border-color:var(--warn-line);background:var(--warn-bg);color:var(--warn-fg);opacity:1}
+.lm.auto{border-color:var(--gold-line);color:var(--gold);opacity:1}
 .lm.late{border-color:var(--crit-line);background:var(--crit-bg);color:var(--crit-fg);opacity:1}
 .lkinds{display:flex;flex-wrap:wrap;gap:4px}
 .lkinds .chip{font-size:11px;padding:2px 7px;min-height:0}
@@ -911,7 +912,7 @@ function gotoField(i){
 
 // ---- list: per-case status marks, quick filters and overdue drafts ----
 let listKind = "all";
-const LIST_KINDS = [["all","Tümü"],["today","Bugün"],["open","Kesinleşmemiş"],["noepi","Epikrizi yok"],["nofee","Hakedişi yok"]];
+const LIST_KINDS = [["all","Tümü"],["auto","Otomatik"],["today","Bugün"],["open","Kesinleşmemiş"],["noepi","Epikrizi yok"],["nofee","Hakedişi yok"]];
 const todayStr = () => new Date().toLocaleDateString("sv");
 function overdue(r){
   if (r.status === "final") return false;
@@ -920,6 +921,7 @@ function overdue(r){
 }
 const kindTest = {
   all: () => true,
+  auto: r => !!r.auto && r.status !== "final",
   today: r => (r.surgeryDate || String(r.createdAt||"").slice(0,10)) === todayStr(),
   open: r => r.status !== "final",
   noepi: r => !!r.report && !(r.epi && r.epi.text),
@@ -927,7 +929,7 @@ const kindTest = {
 };
 function listMarks(r){
   const e = r.epi || {}, m = (on, part, letter, title) => `<i class="lm ${on ? "on" : part ? "part" : ""}" title="${title}: ${on ? "tamam" : part ? "taslak" : "yok"}">${letter}</i>`;
-  return `<span class="lms">${m(r.status === "final", !!r.report, "R", "Rapor")}${m(!!e.text, false, "E", "Epikriz")}${m(!!(e.patient && e.patient.text), false, "T", "Hasta talimatı")}${r.caseKind === "own" ? m(true, false, "K", "Kendi vakası") : m(r.caseKind === "firm" && !!String(r.fee||"").trim(), r.caseKind === "firm", "H", "Hakediş")}${overdue(r) ? `<i class="lm late" title="Ameliyattan 24 saatten uzun süre geçti, rapor kesinleşmedi">24s+</i>` : ""}</span>`;
+  return `<span class="lms">${m(r.status === "final", !!r.report, "R", "Rapor")}${m(!!e.text, false, "E", "Epikriz")}${m(!!(e.patient && e.patient.text), false, "T", "Hasta talimatı")}${r.caseKind === "own" ? m(true, false, "K", "Kendi vakası") : m(r.caseKind === "firm" && !!String(r.fee||"").trim(), r.caseKind === "firm", "H", "Hakediş")}${r.auto && r.status !== "final" ? `<i class="lm auto" title="Akşam görevi hazırladı; kontrol edip kesinleştirin">oto</i>` : ""}${overdue(r) ? `<i class="lm late" title="Ameliyattan 24 saatten uzun süre geçti, rapor kesinleşmedi">24s+</i>` : ""}</span>`;
 }
 function listTop(){
   const n = reports.filter(overdue).length;
@@ -1961,6 +1963,7 @@ function renderMain(){
     if (!r.report) h += `<section class="panel"><div class="status">Henüz rapor yok. “Ameliyat” adımında “Raporu oluştur”a basın.</div><div class="btns"><button class="b" type="button" data-step="ameliyat">← Ameliyat</button></div></section>`;
     else {
     h += `<section class="panel">
+      ${r.auto && !locked ? `<div class="note"><b>Akşam görevi hazırladı</b> (${esc(fmt(r.auto.at))}). Okuyup gerekirse düzeltin, sonra kesinleştirin.${(r.auto.notes || []).length ? `<ul style="margin:6px 0 0;padding-left:18px">${r.auto.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>` : ""}
       <h2 class="sec">Rapor <span class="pill ${locked?"final":"draft"}">${locked?"kesinleşti "+fmt(r.finalizedAt):"taslak"}</span></h2>
       <div class="btns">
         <button class="b" id="copyBtn" type="button">Kopyala</button>${driveBtn(r, "op")}${mcpNs ? `<button class="b" type="button" data-doc="op" ${docBusy[r.id + ":op"] ? "disabled" : ""}>${docBusy[r.id + ":op"] ? "Belge oluşturuluyor…" : "Claude Docs belgesi"}</button>` : ""}${r.docUrl && /^https:\/\//.test(r.docUrl) ? `<a class="doclink" href="${esc(r.docUrl)}" target="_blank" rel="noopener">Belgeyi aç ↗</a>` : ""}
@@ -1977,7 +1980,7 @@ function renderMain(){
     ${placePanel(r, locked)}
     ${locked ? "" : gapPanel(r)}
     ${locked ? "" : fixPanel(r)}
-    ${checksHtml(r.missingFields, r.surgeonChecks, "Raporda boş (“……”) alan kalmadı.")}
+    ${checksHtml(r.auto && !(r.missingFields || []).length ? computeMissing(r.report) : (r.missingFields || []), r.surgeonChecks || [], "Raporda boş (“……”) alan kalmadı.")}
     ${(r.autoStatements||[]).length ? `<section class="panel box auto"><h3>Otomatik doldurulanlar: güvenlik beyanları ve standartlarınız (${r.autoStatements.length})</h3><div class="status">Bunları bu vakada siz söylemediniz; şablondan ya da klinik standartlarınızdan yazıldı. Onaylamadan önce her birini kontrol edin, yanlış olanı rapor metninde düzeltin.</div><ul>${r.autoStatements.map(m=>`<li>${esc(m)}</li>`).join("")}</ul></section>` : ""}
     ${(r.templatesUsed.length || r.notes || r.genSec) ? `<div class="status">${r.templatesUsed.length ? "Kullanılan şablonlar: " + esc(r.templatesUsed.join(", ")) : ""}${r.notes ? "<br>Not: " + esc(r.notes) : ""}${r.genSec ? `<br>Oluşturma süresi: ${r.genSec} sn${r.genFast?" (hızlı mod)":""}` : ""}</div>` : ""}`;
     if (!locked){
@@ -2790,7 +2793,21 @@ render();
   db = await claude.use("db");
   uid = user ? await user.id() : null;
   if (!db || !uid){ $("#dbStatus").textContent = "Kayıt kullanılamıyor: raporlar bu sekme kapanınca kaybolur."; return; }
-  col = db.collection("data/users/" + uid);
+  // The owner's cases live in "cases", readable and writable by the owner only (page rules), so the owner's own scheduled
+  // tasks can prepare drafts there too. Anyone else using the page keeps a private store as before.
+  const owner = (() => { try { return !!user.isOwner(); } catch { return false; } })();
+  if (owner){
+    col = db.collection("cases");
+    try {
+      const mig = await col.doc("_migrated").get();
+      if (!mig.exists){
+        $("#dbStatus").textContent = "Kayıtlar yeni alana taşınıyor…";
+        const old = await db.collection("data/users/" + uid).get();
+        for (const d of old.docs) await col.doc(d.id).set(d.data());
+        await col.doc("_migrated").set({createdAt: "0", at: new Date().toISOString(), count: old.docs.length});
+      }
+    } catch(e){ $("#dbStatus").textContent = "Kayıtlar taşınamadı (" + (e && e.code || "hata") + "); eski kayıtlarınız yerinde duruyor."; col = db.collection("data/users/" + uid); }
+  } else col = db.collection("data/users/" + uid);
   const timer = setTimeout(() => { $("#dbStatus").textContent = "Kayıtlara henüz ulaşılamadı."; }, 10000);
   col.orderBy("createdAt","desc").onSnapshot(snap => {
     if (!snap.metadata.fromCache){ clearTimeout(timer); $("#dbStatus").textContent = "Kayıtlar yalnızca size özel saklanıyor."; }
@@ -2807,7 +2824,7 @@ render();
       else if (v.base){ settings = {defaults: mergeStd(v.defaults, v.base.defaults, STD_DEFAULT.defaults), omit: mergeStd(v.omit, v.base.omit, STD_DEFAULT.omit)}; saveSettings(); }
       else if (typeof v.defaults === "string" || typeof v.omit === "string"){ settings = {defaults: v.defaults ?? STD_DEFAULT.defaults, omit: v.omit ?? STD_DEFAULT.omit}; saveSettings(); }
       showSettings(); }
-    const remote = snap.docs.filter(d => d.id !== "_settings").map(d => ({id: d.id, ...d.data()}));
+    const remote = snap.docs.filter(d => !d.id.startsWith("_")).map(d => ({id: d.id, ...d.data()}));
     // keep in-flight local edits for the open report
     const local = cur();
     reports = remote.map(x => (local && x.id === local.id && Object.keys(timers).length) ? {...x, ...local} : x);
