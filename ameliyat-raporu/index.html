@@ -628,7 +628,21 @@ function fieldChange(field, value){
   laterSave(r, field);
 }
 
+// every failure shown to the surgeon names what happened; an unknown code or a page error is shown with its code
+function errText(e){
+  if (e && e.code && ERR[e.code]) return ERR[e.code];
+  if (e instanceof Error) return "Sayfa hatası, rapor oluşturulamadı: " + e.message + " (bu metni Claude Code'a iletin).";
+  const c = e && e.code ? String(e.code) : "bilinmiyor", m = e && e.message ? String(e.message).slice(0, 160) : "";
+  return `Claude isteği tamamlanamadı (kod: ${c}${m ? " · " + m : ""}). Biraz sonra tekrar deneyin; sürerse bu kodu iletin.`;
+}
 const ERR = {
+  upstream_error: "Claude'a geçici olarak ulaşılamadı (bağlantı ya da servis kesintisi). Biraz sonra tekrar deneyin.",
+  capability_disabled: "Bu görünümde Claude kullanılamıyor. Sayfayı claude.ai içinde yeniden açın.",
+  capability_removed: "Bu uygulama sürümü bu Claude özelliğini desteklemiyor. Sayfayı tarayıcıda claude.ai içinde açın.",
+  not_declared: "Sayfanın Claude izni eksik görünüyor. Claude Code'a bildirin.",
+  image_rejected: "Fotoğraf okunamadı (çok büyük ya da desteklenmeyen biçim). Başka bir fotoğraf deneyin.",
+  images_unavailable: "Bu görünümde fotoğraf Claude'a gönderilemiyor.",
+  queue_overflow: "Çok fazla istek birikti. Sayfayı yenileyip tekrar deneyin.",
   not_granted: "Claude'a erişim izni verilmedi. Sayfanın izinlerinden açabilirsiniz.",
   sampling_disabled: "Bu hesapta Claude bu sayfa için kullanılamıyor.",
   rate_limited: "Çok sık istek gönderildi veya kullanım sınırına ulaşıldı. Biraz sonra tekrar deneyin.",
@@ -702,7 +716,7 @@ async function generate(mode, extraText){
     await save(latest, patch);
   } catch(e){
     delete jobs[id]; clearInterval(tick);
-    if (e && e.code !== "cancelled") genErr[id] = ERR[e && e.code] || "Claude'a ulaşılamadı. Tekrar deneyin.";
+    if (e && e.code !== "cancelled") genErr[id] = errText(e);
     render();
   }
 }
@@ -831,7 +845,7 @@ async function calcFee(){
     // every amount the explanation names must come from the list, or be half / one and a half of a listed amount, or the total
     const listed = nums(priceText), named = [...nums(d.hesap)].filter(n => n.length > 1 && !listed.has(n) && ![...listed].some(x => +x * 0.5 === +n || +x * 1.5 === +n) && +n !== fee);
     feeProp[id] = {fee: fee == null ? null : Math.round(fee * 100) / 100, hesap: String(d.hesap || "").trim(), warn: [String(d.uyari || "").trim(), named.length ? "Listede geçmeyen tutar: " + named.join(", ") : ""].filter(Boolean).join(" · ")};
-  } catch(e){ feeProp[id] = {err: ERR[e && e.code] || "Hakediş hesaplanamadı. Tekrar deneyin."}; }
+  } catch(e){ feeProp[id] = {err: errText(e)}; }
   finally { delete feeJobs[id]; renderMain(); }
 }
 function feeBlock(r){
@@ -1316,7 +1330,7 @@ async function noteParse(){
     const inNote = nums(note); for (const x of items) if (!inNote.has(x.value.replace(/^0+(?=\d)/, ""))) x.key = null;
     NOTE.prop[id] = {items: items.map(x => ({...x, label: x.key ? keys.get(x.key) : null, on: !!x.key && !qv(r, x.key), had: x.key ? qv(r, x.key) : ""}))};
     if (!items.length) NOTE.msg[id] = "Notta alana yazılabilecek sayısal değer bulunamadı.";
-  } catch(e){ NOTE.msg[id] = ERR[e && e.code] || "Not ayrıştırılamadı. Tekrar deneyin."; }
+  } catch(e){ NOTE.msg[id] = errText(e); }
   NOTE.busy[id] = false; renderMain();
 }
 function noteApply(){
@@ -1567,7 +1581,7 @@ async function generatePat(){
     const le = latest.epi || {};
     await save(latest, {epi: {...le, patient: {...(le.patient||{}), lang, text: d.report, checks, genAt: new Date().toISOString(), srcHash: strHash(e.text), docUrl: null}}});
   } catch(err){
-    if (err && err.code !== "cancelled") patErr[id] = ERR[err && err.code] || "Claude'a ulaşılamadı. Tekrar deneyin.";
+    if (err && err.code !== "cancelled") patErr[id] = errText(err);
     render();
   }
 }
@@ -1782,7 +1796,7 @@ ${(e.followup||"").trim() || "verilmedi"}`;
     const latest = reports.find(x => x.id === id); if (!latest){ render(); return; }
     await save(latest, {epi: {...(latest.epi||{}), admit: (latest.epi||{}).admit ?? admit, discharge: (latest.epi||{}).discharge ?? discharge, text: d.report, missing: computeMissing(d.report), auto: d.auto, checks, genAt: new Date().toISOString(), srcHash: strHash(src), docUrl: null}});
   } catch(err){
-    if (err && err.code !== "cancelled") epiErr[id] = ERR[err && err.code] || "Claude'a ulaşılamadı. Tekrar deneyin.";
+    if (err && err.code !== "cancelled") epiErr[id] = errText(err);
     render();
   }
 }
