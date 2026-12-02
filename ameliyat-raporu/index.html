@@ -16,8 +16,7 @@
 .doclink{color:var(--gold)}
 .chip[aria-pressed="true"]{font-weight:500}
 .lm.on{background:var(--gold-line);border-color:var(--gold-line);color:#141414}
-#railToggle,.railbtns .b{letter-spacing:.04em}
-</style></head><body>
+#railToggle,.railbtns .b{letter-spacing:.04em}</style></head><body>
 <title>Ameliyat Raporu Asistanı</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;1,6..96,400&family=Jost:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -268,14 +267,40 @@ button.b.late{width:100%;font-size:12px;color:var(--crit-fg);border-color:var(--
 .termrow{display:flex;gap:8px;align-items:center;font-weight:400;font-size:13px;margin:0}
 .termrow input{width:18px;height:18px;flex:none}
 .doclink{font-size:13px;font-weight:600;color:var(--accent);align-self:center}
+
+/* simplified surface (Dec 2026): quieter rail, inline case strip, folded secondary panels */
+.tools{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);margin-top:10px}
+.tools-h{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);padding:8px 10px 2px}
+.tools .std{margin:0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;padding:6px 10px}
+.tools .std:first-of-type{border-top:0}
+.tools .std summary{font-weight:500;min-height:26px}
+.strip{display:flex;flex-wrap:wrap;gap:6px}
+.sitem{flex-direction:row;align-items:baseline;gap:6px;padding:3px 10px;border-radius:99px}
+.sitem span{font-size:10px}
+.barcode.noimg{grid-template-columns:minmax(0,1fr)}.barcode.noimg .bc-media{display:none}
+.report{min-height:320px;max-height:70vh}
+details.more{position:relative;display:inline-block}
+details.more>summary{list-style:none;cursor:pointer}details.more>summary::-webkit-details-marker{display:none}
+details.more>summary::after{content:" ▾"}
+details.more>summary{border:1px solid var(--line);border-radius:var(--r-s);padding:9px 14px;background:var(--surface);font-size:13.5px;font-weight:500;min-height:38px;display:inline-flex;align-items:center}
+.more-menu{position:absolute;z-index:5;top:calc(100% + 4px);left:0;display:flex;flex-direction:column;gap:4px;padding:6px;min-width:190px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.more-menu .b{text-align:left;width:100%}
+.checks.one{grid-template-columns:minmax(0,1fr)}
+details.box.auto>summary,details.addbox>summary{cursor:pointer;list-style:none}
+details.box.auto>summary::-webkit-details-marker,details.addbox>summary::-webkit-details-marker{display:none}
+details.box.auto>summary h3{margin:0}details.addbox>summary h2{margin:0}
+details.box.auto>summary h3::before,details.addbox>summary h2::before{content:"▸ ";color:var(--gold)}
+details.box.auto[open]>summary h3::before,details.addbox[open]>summary h2::before{content:"▾ "}
+details.box.auto[open] ul,details.addbox[open]>div{margin-top:10px}
+@media (max-width:700px){.steps .stepbtn{flex:0 0 auto;padding:7px 10px}}
+details.addbox .sec .hint,details.box.auto h3 .hint{font-family:var(--font-body);font-size:12.5px;letter-spacing:0;text-transform:none;font-weight:400;color:var(--muted)}
 </style>
 
 <div class="wrap">
   <header>
     <div>
       <div class="brand"><i aria-hidden="true"></i>DR. AHMET KIRAZOĞLU</div>
-      <h1>Ameliyat Raporu Asistanı</h1>
-      <div class="sub">Proje şablonları (iskelet 28.10.2026) · Çıktı İngilizce · Verilmeyen değer “……” kalır · Lidokain dozu yazılmaz</div>
+      <h1 title="Proje şablonları (iskelet 28.10.2026) · Çıktı İngilizce · Verilmeyen değer “……” kalır · Lidokain dozu yazılmaz">Ameliyat Raporu Asistanı</h1>
     </div>
     <div class="status" id="dbStatus">Kayıtlar yükleniyor…</div>
   </header>
@@ -286,17 +311,20 @@ button.b.late{width:100%;font-size:12px;color:var(--crit-fg);border-color:var(--
       <button class="b" id="newSameBtn" type="button" hidden>+ Aynı hastaya</button></div>
       <button class="b" id="railToggle" type="button" aria-expanded="false">Raporlar ve standartlar ▾</button>
       <div id="railMore">
-      <div class="status">Her rapor boş başlar; önceki hastadan metin taşınmaz. “Aynı hastaya” yalnızca kimlik ve özgeçmiş seçimlerini alır.</div>
+      <input id="listFilter" type="search" placeholder="Hasta, tarih veya işlem ara…" aria-label="Raporlarda ara" autocomplete="off">
+      <div id="listTop"></div>
+      <div class="list" id="list"></div>
+      <div class="tools" role="group" aria-label="Araçlar"><div class="tools-h">Araçlar</div>
+      <details class="std" id="calBox">
+        <summary>Takvimden vaka aç</summary>
+        <div id="calList"></div>
+      </details>
       <details class="std" id="stdBox">
         <summary>Klinik standartlarım</summary>
         <div class="status">Dokunarak açıp kapatın, metne dokunarak düzenleyin. Değişiklik kendiliğinden kaydedilir ve yeni raporlarda kullanılır.</div>
         <div id="stdList"></div>
         <div class="status" id="stdMsg" role="status"></div>
         <div class="status">Hastaya özel değerler (implant hacmi, seri no, aspirat, saat, ağırlık) buraya yazılmaz; onlar yalnızca sizin verdiğiniz bilgiyle dolar.</div>
-      </details>
-      <details class="std" id="calBox">
-        <summary>Takvimden vaka aç</summary>
-        <div id="calList"></div>
       </details>
       <details class="std" id="caseBox">
         <summary>Vaka listesi (aylık)</summary>
@@ -317,9 +345,7 @@ button.b.late{width:100%;font-size:12px;color:var(--crit-fg);border-color:var(--
         <div class="btns" style="margin-top:6px"><button class="b" type="button" id="dictCopy">Wispr için kopyala</button></div>
         <div class="status">“Terim kontrolü” bu listeyle yanlış yazılmış terimleri bulur; Claude da dikteyi bu listeye göre anlar. Değişiklik kendiliğinden kaydedilir.</div>
       </details>
-      <input id="listFilter" type="search" placeholder="Hasta, tarih veya işlem ara…" aria-label="Raporlarda ara" autocomplete="off">
-      <div id="listTop"></div>
-      <div class="list" id="list"></div>
+      </div>
       </div>
     </aside>
 
@@ -582,8 +608,12 @@ function fixPanel(r){
     ${F.map((x, i) => `<div class="fix">${x.old ? `<div class="old">${esc(x.old)}</div>` : ""}<div class="new">${x.neu ? esc(x.neu) : "<i>(satır silindi)</i>"}</div>
       ${x.personal ? `<div class="status">Hastaya özel değer içeriyor; standart olarak kaydedilmez.</div>` : `<div class="btns"><button class="b primary" type="button" data-fix="${i}">${x.neu ? "Her raporda böyle yaz" : "Bu satır hiç yazılmasın"}</button><button class="b" type="button" data-fixno="${i}">Yalnız bu rapor</button><span class="status">${esc(x.scope)}</span></div>`}</div>`).join("")}</section>`;
 }
-function checksHtml(missing, checks, emptyMsg){
+function checksHtml(missing, checks, emptyMsg, compact){
   const ul = a => `<ul>${a.map(m => `<li>${esc(m)}</li>`).join("")}</ul>`;
+  if (compact){
+    if (!missing.length && !checks.length) return "";
+    return `<div class="checks${missing.length && checks.length ? "" : " one"}">${missing.length ? `<section class="panel box"><h3>Eksik alanlar</h3>${ul(missing)}</section>` : ""}${checks.length ? `<section class="panel box crit"><h3>⚠ Cerrah kontrolü gerekli</h3>${ul(checks)}</section>` : ""}</div>`;
+  }
   return `<div class="checks">
       <section class="panel box"><h3>Eksik alanlar</h3>${missing.length ? ul(missing) : `<div class="status">${emptyMsg}</div>`}</section>
       <section class="panel box ${checks.length ? "crit" : ""}"><h3>⚠ Cerrah kontrolü gerekli</h3>${checks.length ? ul(checks) : `<div class="status">Uyarı yok.</div>`}</section>
@@ -1893,8 +1923,7 @@ function renderMain(){
     const tplSet = (f || isOpen(r,"tpl")) ? null : new Set([...r.selectedTemplates, ...freqTemplates()]);
     const chips = TITLES.filter(t => tplSet ? tplSet.has(t) : t.toLocaleLowerCase("tr").includes(f)).map(t =>
       `<button type="button" class="chip" data-tpl="${esc(t)}" aria-pressed="${r.selectedTemplates.includes(t)}" ${locked?"disabled":""}>${esc(t)}</button>`).join("");
-    h += `<div class="note">Girilen hasta bilgileri raporu oluşturmak için Claude’a gönderilir; kayıtlar yalnızca size özel saklanır.</div>
-  <section class="panel">
+    h += `<section class="panel">
     ${r.copiedFrom && !r.report ? `<div class="note">Kimlik, boy ve özgeçmiş seçimleri ${esc(r.copiedFrom)} tarihli rapordan alındı. Kilo, protokol no, öykü ve ameliyat bilgisi alınmadı. Özgeçmişi güncelleyin: önceki ameliyatı “Geçirilmiş ameliyat”a ekleyin, ilaçları kontrol edin.</div>` : ""}
     ${r.calTitle && !r.report ? `<div class="status">Takvimden açıldı: “${esc(r.calTitle)}”. Adı, kalıbı ve firmayı kontrol edin.</div>` : ""}
     ${barcodeBlock(r, locked)}
@@ -1956,7 +1985,7 @@ function renderMain(){
     ${!r.report ? `${precheckHtml(r)}<div class="btns gobar"><button class="b primary" id="genBtn" type="button" ${busy?"disabled":""}>Raporu oluştur</button>${busy?`<span class="status">Claude raporu hazırlıyor…</span><span class="status" id="elapsed">${elapsedTxt(r)}</span><button class="b" id="stopBtn" type="button">Durdur</button>`:""}</div>
     ${busy ? `<div class="status">Beklemeniz gerekmiyor: “+ Yeni rapor” ile ya da listeden başka hastaya geçebilirsiniz. Sayfayı kapatmayın ve bu hastanın formunu değiştirmeyin.</div>` : ""}
     <label class="fastrow"><input type="checkbox" id="fastChk" ${fastMode()?"checked":""}> Hızlı mod <span class="hint">daha kısa düşünür; sonucu daha dikkatli kontrol edin</span></label>
-    ${busy?`<pre id="live" class="live" ${jobs[r.id].text ? "" : "hidden"} aria-live="off">${esc(jobs[r.id].text)}</pre>`:""}` : `<div class="status">Rapor oluşturuldu; bu alanlar artık salt okunur. Eksikleri “Rapor” adımında “Eksikleri ekle” ile ekleyin.</div>${stepNav(r, step)}`}
+    ${busy?`<pre id="live" class="live" ${jobs[r.id].text ? "" : "hidden"} aria-live="off">${esc(jobs[r.id].text)}</pre>`:""}` : `<div class="status">Rapor oluşturuldu; bu alanlar artık salt okunur. Eksikleri “Rapor” adımında “Boşlukları doldur” ya da “Bilgi ekle / düzelt” ile ekleyin.</div>${stepNav(r, step)}`}
     ${(errorMsg || (!r.report && genErr[r.id])) ? `<div class="err" role="alert">${esc(errorMsg || genErr[r.id])}</div>` : ""}
   </section>`;
   } else if (step === "rapor"){
@@ -1966,9 +1995,8 @@ function renderMain(){
       ${r.auto && !locked ? `<div class="note"><b>Akşam görevi hazırladı</b> (${esc(fmt(r.auto.at))}). Okuyup gerekirse düzeltin, sonra kesinleştirin.${(r.auto.notes || []).length ? `<ul style="margin:6px 0 0;padding-left:18px">${r.auto.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>` : ""}
       <h2 class="sec">Rapor <span class="pill ${locked?"final":"draft"}">${locked?"kesinleşti "+fmt(r.finalizedAt):"taslak"}</span></h2>
       <div class="btns">
-        <button class="b" id="copyBtn" type="button">Kopyala</button>${driveBtn(r, "op")}${mcpNs ? `<button class="b" type="button" data-doc="op" ${docBusy[r.id + ":op"] ? "disabled" : ""}>${docBusy[r.id + ":op"] ? "Belge oluşturuluyor…" : "Claude Docs belgesi"}</button>` : ""}${r.docUrl && /^https:\/\//.test(r.docUrl) ? `<a class="doclink" href="${esc(r.docUrl)}" target="_blank" rel="noopener">Belgeyi aç ↗</a>` : ""}
-        ${downloads ? `<button class="b" id="txtBtn" type="button">Metin indir</button><button class="b" type="button" data-docx="op">Word indir</button><button class="b" id="pdfBtn" type="button">PDF indir</button>` : ""}
-        ${!locked ? `<button class="b danger" id="delBtn" type="button">Taslağı sil</button><button class="b primary" id="finBtn" type="button" ${busy?"disabled title=\"Claude çalışırken kesinleştirilemez\"":""}>Kesinleştir</button>` : ""}
+        ${!locked ? `<button class="b primary" id="finBtn" type="button" ${busy?"disabled title=\"Claude çalışırken kesinleştirilemez\"":""}>Kesinleştir</button>` : ""}<button class="b" id="copyBtn" type="button">Kopyala</button>${driveBtn(r, "op")}${r.docUrl && /^https:\/\//.test(r.docUrl) ? `<a class="doclink" href="${esc(r.docUrl)}" target="_blank" rel="noopener">Belgeyi aç ↗</a>` : ""}
+        <details class="more" data-sec="more" ${isOpen(r,"more")?"open":""}><summary class="b">Diğer</summary><div class="more-menu">${downloads ? `<button class="b" type="button" data-docx="op">Word indir</button><button class="b" id="pdfBtn" type="button">PDF indir</button><button class="b" id="txtBtn" type="button">Metin indir</button>` : ""}${mcpNs ? `<button class="b" type="button" data-doc="op" ${docBusy[r.id + ":op"] ? "disabled" : ""}>${docBusy[r.id + ":op"] ? "Belge oluşturuluyor…" : "Claude Docs belgesi"}</button>` : ""}${!locked ? `<button class="b danger" id="delBtn" type="button">Taslağı sil</button>` : ""}</div></details>
         ${flashMsg ? `<span class="status" role="status">${esc(flashMsg)}</span>` : ""}
       </div>
       ${docMsg[r.id + ":op"] ? `<div class="status" role="status">${esc(docMsg[r.id + ":op"])}</div>` : ""}${driveMsg(r, "op")}
@@ -1980,14 +2008,15 @@ function renderMain(){
     ${placePanel(r, locked)}
     ${locked ? "" : gapPanel(r)}
     ${locked ? "" : fixPanel(r)}
-    ${checksHtml(r.auto && !(r.missingFields || []).length ? computeMissing(r.report) : (r.missingFields || []), r.surgeonChecks || [], "Raporda boş (“……”) alan kalmadı.")}
-    ${(r.autoStatements||[]).length ? `<section class="panel box auto"><h3>Otomatik doldurulanlar: güvenlik beyanları ve standartlarınız (${r.autoStatements.length})</h3><div class="status">Bunları bu vakada siz söylemediniz; şablondan ya da klinik standartlarınızdan yazıldı. Onaylamadan önce her birini kontrol edin, yanlış olanı rapor metninde düzeltin.</div><ul>${r.autoStatements.map(m=>`<li>${esc(m)}</li>`).join("")}</ul></section>` : ""}
+    ${checksHtml((!locked && findGaps(r.report).length) ? [] : (r.auto && !(r.missingFields || []).length ? computeMissing(r.report) : (r.missingFields || [])), r.surgeonChecks || [], "", true)}
+    ${(r.autoStatements||[]).length ? `<details class="panel box auto" data-sec="autost" ${isOpen(r,"autost")?"open":""}><summary><h3>Otomatik doldurulanlar (${r.autoStatements.length}) <span class="hint">siz söylemediniz; şablondan ya da standartlarınızdan yazıldı, kesinleştirmeden önce kontrol edin</span></h3></summary><ul>${r.autoStatements.map(m=>`<li>${esc(m)}</li>`).join("")}</ul></details>` : ""}
     ${(r.templatesUsed.length || r.notes || r.genSec) ? `<div class="status">${r.templatesUsed.length ? "Kullanılan şablonlar: " + esc(r.templatesUsed.join(", ")) : ""}${r.notes ? "<br>Not: " + esc(r.notes) : ""}${r.genSec ? `<br>Oluşturma süresi: ${r.genSec} sn${r.genFast?" (hızlı mod)":""}` : ""}</div>` : ""}`;
     if (!locked){
-      h += `<section class="panel"><div><div class="flabel">Eksikleri ekle <span class="hint">tek bölüm seçerseniz yalnızca o bölüm yeniden yazılır: daha hızlıdır, diğer bölümler değişmez</span></div>
+      const fixOpen = isOpen(r,"add") || busy || !!genErr[r.id] || !!String(drafts[r.id+":extra"]||"").trim();
+      h += `<details class="panel addbox" data-sec="add" ${fixOpen?"open":""}><summary><h2 class="sec">Bilgi ekle / düzelt <span class="hint">Claude raporu sizin notunuzla yeniden yazar</span></h2></summary><div><div class="flabel">Eklenecek bilgi <span class="hint">tek bölüm seçerseniz yalnızca o bölüm yeniden yazılır: daha hızlıdır, diğer bölümler değişmez</span></div>
       ${(() => { const ss = splitSections(r.report); if (ss.length < 2) return ""; const c = ui[r.id+":sec"]; return `<div class="chips" style="max-height:none;margin:6px 0 8px"><button type="button" class="chip" data-sec-pick="all" aria-pressed="${c == null}" ${busy?"disabled":""}>Tüm rapor</button>${ss.map((x, i) => `<button type="button" class="chip" data-sec-pick="${i}" aria-pressed="${c === i}" ${busy?"disabled":""}>${esc(x.title)}</button>`).join("")}</div>`; })()}
       ${genErr[r.id] ? `<div class="err" role="alert">${esc(genErr[r.id])}</div>` : ""}<label for="extra" class="vh">Eklenecek bilgi</label><textarea id="extra" style="min-height:90px">${esc(drafts[r.id+":extra"]||"")}</textarea>${termBtn("extra")}${termPanel("extra")}</div>
-      <div class="btns"><button class="b primary" id="updBtn" type="button" ${busy?"disabled":""}>${ui[r.id+":sec"] != null ? "Bölümü güncelle" : "Raporu güncelle"}</button>${busy?`<span class="status">Claude güncelliyor…</span><span class="status" id="elapsed">${elapsedTxt(r)}</span><button class="b" id="stopBtn" type="button">Durdur</button>`:""}</div>${busy?`<pre id="live" class="live" ${jobs[r.id].text ? "" : "hidden"} aria-live="off">${esc(jobs[r.id].text)}</pre>`:""}</section>`;
+      <div class="btns"><button class="b primary" id="updBtn" type="button" ${busy?"disabled":""}>${ui[r.id+":sec"] != null ? "Bölümü güncelle" : "Raporu güncelle"}</button>${busy?`<span class="status">Claude güncelliyor…</span><span class="status" id="elapsed">${elapsedTxt(r)}</span><button class="b" id="stopBtn" type="button">Durdur</button>`:""}</div>${busy?`<pre id="live" class="live" ${jobs[r.id].text ? "" : "hidden"} aria-live="off">${esc(jobs[r.id].text)}</pre>`:""}</details>`;
     } else {
       h += `<section class="panel"><h2 class="sec">Ek not (addendum)</h2><div class="status">Kesinleşmiş metin değişmez; ek not ayrı bölüm olarak eklenir.</div>
       <div><label for="addAuthor">Yazan</label><input id="addAuthor" value="${esc(drafts[r.id+":author"]||"")}"></div>
@@ -2572,14 +2601,16 @@ function implantText(r){
 function implantBlock(r, locked){
   if (!usesImplant(r)) return "";
   const ro = locked || !!r.report;
-  return `<div class="implants"><div class="flabel">İmplant kimliği <span class="hint">ürün etiketinin (kutu ya da hasta kartı etiketi) fotoğrafını çekin; Claude alanları doldurur, siz kontrol edersiniz</span></div>
+  const fill = SIDES.map(([s, n]) => n + " " + IMPF.filter(([k]) => String(((r.implants||{})[s]||{})[k]||"").trim()).length + "/" + IMPF.length).join(" · ");
+  const open = isOpen(r, "imp") || SIDES.some(([s]) => { const st = impState[r.id + s] || {}; return st.reading || st.msg; });
+  return `<details class="caprini implants" data-sec="imp" ${open ? "open" : ""}><summary><span>İmplant kimliği</span> <span class="hint">${fill} · etiket fotoğrafından okunur</span></summary><div class="cap-body">
     ${imagesOk === false ? `<div class="status">Bu görünümde fotoğraf Claude'a gönderilemiyor; alanları elle doldurun.</div>` : ""}
     <div class="impgrid">${SIDES.map(([s,name]) => { const d = (r.implants||{})[s]||{}, st = impState[r.id+s]||{}; return `<fieldset class="imp"><legend>${name}</legend>
       ${ro ? "" : `<div class="btns"><label class="b filebtn" for="impCam-${s}">📷 Etiket çek</label><label class="b filebtn" for="impFile-${s}">🖼 Galeriden</label>
         <input id="impCam-${s}" class="vh" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><input id="impFile-${s}" class="vh" type="file" accept="image/jpeg,image/png,image/webp">
         ${s === "L" ? `<button class="b" type="button" id="impCopy">Sağdakini kopyala</button>` : ""}</div>`}
       ${st.reading ? `<div class="status">Claude etiketi okuyor…</div>` : ""}${st.msg ? `<div class="status" role="status">${esc(st.msg)}</div>` : ""}
-      <div class="impfields">${IMPF.map(([k,l]) => `<div><label for="imp-${s}-${k}">${l}</label><input id="imp-${s}-${k}" value="${esc(d[k]||"")}" ${ro?"readonly":""} autocomplete="off"></div>`).join("")}</div></fieldset>`; }).join("")}</div></div>`;
+      <div class="impfields">${IMPF.map(([k,l]) => `<div><label for="imp-${s}-${k}">${l}</label><input id="imp-${s}-${k}" value="${esc(d[k]||"")}" ${ro?"readonly":""} autocomplete="off"></div>`).join("")}</div></fieldset>`; }).join("")}</div></div></details>`;
 }
 async function readImplant(side, file){
   const r = cur(); if (!r || !file || !sample) return;
