@@ -889,8 +889,8 @@ function feeBlock(r){
 }
 
 // ---- steps: the form is split into the order the work is done; only the open step is drawn ----
-const STEPS = [["hasta","Hasta"],["muayene","Muayene"],["ameliyat","Ameliyat"],["rapor","Rapor"],["epikriz","Epikriz"],["hesap","Hesap"]];
-function stepOf(r){ return ui[r.id + ":step"] || (r.status === "final" ? (r.epi && r.epi.text ? "hesap" : "epikriz") : r.report ? "rapor" : "hasta"); }
+const STEPS = [["hasta","Hasta"],["ameliyat","Ameliyat"],["rapor","Rapor"],["epikriz","Epikriz"],["hesap","Hesap"]];
+function stepOf(r){ const u = ui[r.id + ":step"]; return (u && STEPS.some(x => x[0] === u) ? u : u === "muayene" ? "hasta" : null) || (r.status === "final" ? (r.epi && r.epi.text ? "hesap" : "epikriz") : r.report ? "rapor" : "hasta"); }
 function stepMark(r, k){
   const e = r.epi || {};
   const done = {
@@ -918,8 +918,8 @@ function precheck(r){
   const hn = HABITS.filter(([k]) => !((r.habits||{})[k]||{}).status).length; if (hn) add(`Özgeçmişte ${hn} madde seçilmedi`, "hasta", "#habAllNo", "hab");
   if (!r.capriniConfirmed) add("Caprini rapora eklenmedi", "hasta", "#capConfirm", "cap");
   if (!(r.selectedTemplates||[]).length) add("Kalıp ya da şablon seçilmedi", "hasta", "#tplFilter");
-  if (!String(r.icd||"").trim()) add("Ön tanı (ICD-10) boş", "muayene", "#icd", "icd");
-  if (exCards(r).length && !EXAM.some(c => exKeys(r, c).length)) add("Muayene bulgusu işaretlenmedi", "muayene", ".clshead");
+  if (!String(r.icd||"").trim()) add("Ön tanı (ICD-10) boş", "hasta", "#icd", "icd");
+  if (exCards(r).length && !EXAM.some(c => exKeys(r, c).length)) add("Muayene bulgusu işaretlenmedi", "hasta", ".clshead", "exam");
   if (usesImplant(r) && !hasImplantData(r)) add("İmplant kimliği girilmedi", "ameliyat", "#imp-R-manufacturer");
   for (const c of quickCards(r)){
     if (c.regions){ for (const [name, bi] of LIPO_REG){ if (!qv(r, "lipo.on." + name)) continue; const sides = bi ? ["R","L"] : ["M"]; if (sides.some(sd => !qv(r, `lipo.${name}.${sd}.asp`))) add(`Liposuction ${name}: aspirat boş`, "ameliyat", `[data-q="lipo.${name}.${sides.find(sd => !qv(r, `lipo.${name}.${sd}.asp`))}.asp"]`); } }
@@ -1913,7 +1913,7 @@ function renderMain(){
     mainHtml = "";
     M.innerHTML = `<section class="panel empty"><h2>Raporlarınız burada görünecek</h2>
       <div class="status">Bir vakaya başlamak için “Yeni rapor” düğmesine basın ya da soldaki “Takvimden vaka aç” ile günün ameliyatlarını getirin.</div>
-      <ol><li><b>Hasta:</b> kimlik, öykü, özgeçmiş, Caprini; kalıp ya da şablon seçin.</li><li><b>Muayene:</b> bulgular, sınıflandırma, ön tanı.</li><li><b>Ameliyat:</b> implant, hızlı giriş, vaka bilgisi; “Raporu oluştur”.</li><li><b>Rapor:</b> kontrol edip “Kesinleştir”. Sonrasında yalnızca ek not eklenebilir.</li><li><b>Epikriz</b> ve hasta talimatı; <b>Hesap:</b> vaka türü ve hakediş.</li></ol></section>`;
+      <ol><li><b>Hasta:</b> kimlik, öykü, özgeçmiş, Caprini; kalıp ya da şablon seçin. Ön tanı (ICD-10) şablondan otomatik gelir; muayene bulguları isteğe bağlıdır.</li><li><b>Ameliyat:</b> implant, hızlı giriş, vaka bilgisi; “Raporu oluştur”.</li><li><b>Rapor:</b> kontrol edip “Kesinleştir”. Sonrasında yalnızca ek not eklenebilir.</li><li><b>Epikriz</b> ve hasta talimatı; <b>Hesap:</b> vaka türü ve hakediş.</li></ol></section>`;
     return;
   }
   const locked = r.status === "final", busy = !!jobs[r.id], step = stepOf(r);
@@ -1962,14 +1962,10 @@ function renderMain(){
       <div class="chips" ${tplSet ? 'style="max-height:none"' : ""}>${chips || '<span class="status">Eşleşen şablon yok.</span>'}</div>
       ${(locked || f) ? "" : `<div class="btns" style="margin-top:8px"><button class="b" id="tplAll" type="button">${isOpen(r,"tpl") ? "Yalnız sık kullandıklarım" : `Tüm şablonlar (${TITLES.length})`}</button></div>`}
     </div>
-    ${stepNav(r, step)}
-  </section>`;
-  } else if (step === "muayene"){
-    const ex = examBlock(r, locked), cl = clsBlock(r, locked);
-    h += `<section class="panel">
-    ${!(r.selectedTemplates||[]).length ? `<div class="note">Muayene kartları seçilen işleme göre gelir. Önce “Hasta” adımında kalıp ya da şablon seçin.</div>` : ""}
-    ${ex}${cl}
     ${icdBlock(r, locked)}
+    ${(() => { const ex = examBlock(r, locked), cl = clsBlock(r, locked); if (!ex && !cl) return "";
+      const n = EXAM.reduce((t, c) => t + exKeys(r, c).length, 0), k = CLS.filter(c => clsHas(r, c)).length;
+      return `<details class="caprini" data-sec="exam" ${isOpen(r,"exam")?"open":""}><summary><span>Muayene bulguları</span> <span class="hint">isteğe bağlı · ${n ? n + " bulgu" : "bulgu yok"}${k ? " · " + k + " sınıflandırma" : ""}</span></summary><div class="cap-body">${ex}${cl}</div></details>`; })()}
     ${stepNav(r, step)}
   </section>`;
   } else if (step === "ameliyat"){
