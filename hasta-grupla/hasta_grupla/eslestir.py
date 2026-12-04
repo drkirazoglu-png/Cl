@@ -40,17 +40,19 @@ def otomatik_esik(benzerlik: dict[str, list]) -> float:
 
 
 def kumele(oturum_idleri, kenarlar, puanlar, esik) -> list[list[str]]:
-    """Kısıtlı ortalama bağlantılı kümeleme: en güçlü eşleşmeden başlayarak birleştirir;
-    iki grubun bilinen tüm eşleşmelerinin ortalaması eşiğin biraz altına düşerse birleştirmez
-    (zincirleme yanlış birleşmeleri engeller)."""
+    """Ortalama bağlantılı kümeleme: en güçlü eşleşmeden başlayarak birleştirir; iki grubun
+    TÜM oturum çiftlerinin ortalama puanı eşiğin biraz altına düşerse birleştirmez.
+    Birbirinin aday listesinde olmayan iki oturum "benzemiyor" sayılır (en düşük puan):
+    böylece A~B, B~C diye birbirine hiç benzemeyen A ile C zincirleme birleşemez."""
+    taban = min(puanlar.values(), default=0.0)
     kume = {o: i for i, o in enumerate(oturum_idleri)}
     uyeler = {i: [o] for i, o in enumerate(oturum_idleri)}
     for puan, a, b in sorted(kenarlar, reverse=True):
         ka, kb = kume[a], kume[b]
         if ka == kb:
             continue
-        bilinen = [puanlar[(x, y)] for x in uyeler[ka] for y in uyeler[kb] if (x, y) in puanlar]
-        if not bilinen or np.mean(bilinen) < esik - 0.05:
+        ortalama = np.mean([puanlar.get((x, y), taban) for x in uyeler[ka] for y in uyeler[kb]])
+        if ortalama < esik - 0.05:
             continue
         for o in uyeler[kb]:
             kume[o] = ka
