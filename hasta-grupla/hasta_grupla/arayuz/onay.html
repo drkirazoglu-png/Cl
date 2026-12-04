@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Hasta Gruplama · Onay</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --zemin: #f6f4f1; --kart: #ffffff; --cizgi: #e4dfd8; --yazi: #1f1c19; --soluk: #7a736b;
+    --vurgu: #8a6a4f; --vurgu-acik: #f1e9e1; --yesil: #3f7d5a; --yesil-acik: #e6f1ea; --kirmizi: #a8473b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; color: var(--yazi); background: var(--zemin); display: grid; grid-template-columns: 300px 1fr; height: 100vh; }
+  aside { border-right: 1px solid var(--cizgi); background: var(--kart); display: flex; flex-direction: column; min-height: 0; }
+  aside header { padding: 18px 18px 10px; }
+  h1 { font-size: 17px; margin: 0 0 4px; letter-spacing: .2px; }
+  .ozet { color: var(--soluk); font-size: 12.5px; }
+  .ilerleme { height: 4px; background: var(--cizgi); border-radius: 2px; margin-top: 10px; overflow: hidden; }
+  .ilerleme div { height: 100%; background: var(--yesil); width: 0; transition: width .3s; }
+  .sekmeler { display: flex; gap: 4px; padding: 8px 12px; flex-wrap: wrap; border-bottom: 1px solid var(--cizgi); }
+  .sekmeler button { border: 1px solid var(--cizgi); background: none; border-radius: 14px; padding: 4px 10px; font-size: 12px; cursor: pointer; color: var(--soluk); }
+  .sekmeler button.secili { background: var(--yazi); color: #fff; border-color: var(--yazi); }
+  #liste { overflow-y: auto; flex: 1; }
+  .satir { display: flex; gap: 10px; align-items: center; padding: 8px 14px; cursor: pointer; border-bottom: 1px solid #f0ece6; }
+  .satir:hover { background: var(--zemin); }
+  .satir.aktif { background: var(--vurgu-acik); }
+  .satir img { width: 38px; height: 38px; object-fit: cover; border-radius: 6px; background: var(--cizgi); }
+  .satir .ad { font-weight: 600; font-size: 13px; }
+  .satir .alt { color: var(--soluk); font-size: 11.5px; }
+  .rozet { margin-left: auto; font-size: 11px; padding: 2px 7px; border-radius: 10px; background: var(--zemin); color: var(--soluk); white-space: nowrap; }
+  .rozet.onay { background: var(--yesil-acik); color: var(--yesil); }
+  main { overflow-y: auto; padding: 22px 28px 80px; min-width: 0; }
+  .baslik { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; position: sticky; top: -22px; background: var(--zemin); padding: 12px 0; z-index: 2; }
+  .baslik h2 { margin: 0; font-size: 20px; }
+  .btn { border: 1px solid var(--cizgi); background: var(--kart); border-radius: 8px; padding: 7px 13px; cursor: pointer; font-size: 13px; color: var(--yazi); }
+  .btn:hover { border-color: var(--soluk); }
+  .btn.ana { background: var(--yesil); color: #fff; border-color: var(--yesil); }
+  .btn.ana.kaldir { background: var(--kart); color: var(--yesil); }
+  .btn.kucuk { padding: 4px 9px; font-size: 12px; }
+  .ipucu { color: var(--soluk); font-size: 12px; margin-left: auto; }
+  kbd { border: 1px solid var(--cizgi); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: 11px; background: var(--kart); }
+  .oturum { background: var(--kart); border: 1px solid var(--cizgi); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+  .oturum-ust { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+  .tarih { font-weight: 600; }
+  .etiket { font-size: 11.5px; padding: 2px 8px; border-radius: 10px; background: var(--vurgu-acik); color: var(--vurgu); }
+  .bilgi { color: var(--soluk); font-size: 12px; }
+  .oturum-ust .sag { margin-left: auto; display: flex; gap: 6px; }
+  .fotolar { display: flex; gap: 6px; flex-wrap: wrap; }
+  .foto { position: relative; }
+  .foto img { height: 150px; border-radius: 6px; display: block; cursor: zoom-in; background: var(--cizgi); }
+  .foto .makas { position: absolute; top: 4px; left: 4px; display: none; background: rgba(0,0,0,.65); color: #fff; border: 0; border-radius: 5px; font-size: 11px; padding: 3px 6px; cursor: pointer; }
+  .foto:hover .makas { display: block; }
+  .oneriler h3 { font-size: 14px; margin: 28px 0 4px; }
+  .oneriler p { color: var(--soluk); font-size: 12.5px; margin: 0 0 12px; }
+  .oneri { background: var(--kart); border: 1px dashed var(--cizgi); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+  .oneri .fotolar img { height: 96px; }
+  .puan { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .bos { color: var(--soluk); padding: 60px 0; text-align: center; }
+  #lightbox { position: fixed; inset: 0; background: rgba(20,18,16,.92); display: none; align-items: center; justify-content: center; z-index: 10; flex-direction: column; gap: 10px; }
+  #lightbox img { max-width: 94vw; max-height: 88vh; border-radius: 6px; }
+  #lightbox .alt { color: #ddd; font-size: 12px; }
+  #bildirim { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--yazi); color: #fff; padding: 8px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #bildirim.gorunur { opacity: .95; }
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <h1>Hasta Gruplama</h1>
+    <div class="ozet" id="ozet">Yükleniyor…</div>
+    <div class="ilerleme"><div id="cubuk"></div></div>
+  </header>
+  <div class="sekmeler" id="sekmeler"></div>
+  <div id="liste"></div>
+</aside>
+<main id="ana"><div class="bos">Soldan bir grup seçin.</div></main>
+<div id="lightbox"><img id="lb-img" alt=""><div class="alt">Kapatmak için tıklayın ya da Esc</div></div>
+<div id="bildirim"></div>
+
+<script>
+const FILTRELER = [
+  ["coklu", "Kontrol bekleyen", g => !g.onayli && g.oturum > 1],
+  ["tekli", "Tek oturumlu", g => !g.onayli && g.oturum === 1],
+  ["onayli", "Onaylı", g => g.onayli],
+  ["hepsi", "Hepsi", g => true],
+];
+const TIP = { ayakta: "Ayakta", masada: "Masada", yuz: "Yüz", "?": "?" };
+let gruplar = [], filtre = "coklu", aktif = null;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const tarih = iso => iso ? new Date(iso).toLocaleString("tr-TR", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "?";
+const gun = iso => iso ? new Date(iso).toLocaleDateString("tr-TR", { day: "2-digit", month: "short", year: "numeric" }) : "?";
+
+function bildir(m) { const b = $("#bildirim"); b.textContent = m; b.classList.add("gorunur"); clearTimeout(b._t); b._t = setTimeout(() => b.classList.remove("gorunur"), 1800); }
+
+async function islem(veri) {
+  const r = await fetch("/api/islem", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(veri) });
+  const j = await r.json();
+  if (!r.ok) { bildir(j.hata || "Hata"); throw new Error(j.hata); }
+  return j;
+}
+
+async function listeyiYukle() {
+  gruplar = await (await fetch("/api/gruplar")).json();
+  const onayli = gruplar.filter(g => g.onayli).length;
+  $("#ozet").textContent = `${gruplar.length} grup · ${onayli} onaylı · ${gruplar.reduce((a, g) => a + g.foto, 0)} fotoğraf`;
+  $("#cubuk").style.width = (100 * onayli / Math.max(1, gruplar.length)) + "%";
+  $("#sekmeler").innerHTML = FILTRELER.map(([k, ad, f]) =>
+    `<button class="${k === filtre ? "secili" : ""}" data-f="${k}">${ad} (${gruplar.filter(f).length})</button>`).join("");
+  ciz();
+}
+
+function gorunenler() { const f = FILTRELER.find(x => x[0] === filtre)[2]; return gruplar.filter(f); }
+
+function ciz() {
+  $("#liste").innerHTML = gorunenler().map(g => `
+    <div class="satir ${g.id === aktif ? "aktif" : ""}" data-g="${g.id}">
+      ${g.kapak ? `<img loading="lazy" src="/kucuk/${g.kapak}.jpg" alt="">` : "<img alt=''>"}
+      <div><div class="ad">${g.id}</div><div class="alt">${gun(g.ilk_tarih)}${g.son_tarih && gun(g.son_tarih) !== gun(g.ilk_tarih) ? " → " + gun(g.son_tarih) : ""}</div></div>
+      <span class="rozet ${g.onayli ? "onay" : ""}">${g.onayli ? "✓ " : ""}${g.oturum} oturum</span>
+    </div>`).join("") || `<div class="bos">Bu listede grup yok.</div>`;
+}
+
+function oturumHTML(o, grupId, oneri = false) {
+  const fotolar = o.fotolar.map((f, i) => `
+    <div class="foto"><img loading="lazy" src="/kucuk/${f}.jpg" data-buyuk="${f}" alt="">
+    ${!oneri && i > 0 ? `<button class="makas" data-bol="${o.id}" data-foto="${f}" title="Bu fotoğraftan itibaren ayrı oturum yap">✂ buradan böl</button>` : ""}</div>`).join("");
+  const dugmeler = oneri ? "" : `<div class="sag">
+      <button class="btn kucuk" data-ayir="${o.id}" title="Bu oturumu gruptan çıkarıp ayrı hasta yap">Gruptan çıkar</button>
+      <button class="btn kucuk" data-tasi="${o.id}" title="Başka bir grubun numarasını yazarak oraya taşı">Taşı…</button></div>`;
+  return `<div class="oturum">
+    <div class="oturum-ust"><span class="tarih">${tarih(o.baslangic)}</span>
+      <span class="etiket">${TIP[o.tip] || o.tip}</span>
+      <span class="bilgi">${o.adet} foto · ${esc(o.cihaz)} · ${o.id}</span>${dugmeler}</div>
+    <div class="fotolar">${fotolar}</div></div>`;
+}
+
+async function grubuAc(gid) {
+  aktif = gid; ciz();
+  const r = await fetch("/api/grup/" + gid);
+  if (!r.ok) { $("#ana").innerHTML = `<div class="bos">Grup bulunamadı.</div>`; return; }
+  const g = await r.json();
+  $("#ana").innerHTML = `
+    <div class="baslik"><h2>${g.id}</h2>
+      <button class="btn ana ${g.onayli ? "kaldir" : ""}" id="onay">${g.onayli ? "✓ Onaylı (geri al)" : "Aynı hasta, onayla"}</button>
+      <span class="ipucu"><kbd>Enter</kbd> onayla + sonraki · <kbd>↓</kbd><kbd>↑</kbd> gruplar arası</span></div>
+    ${g.oturumlar.map(o => oturumHTML(o, g.id)).join("")}
+    <div class="oneriler"><h3>Bu hastanın başka oturumu olabilir mi?</h3>
+      <p>En benzer gruplar. Aynı kişiyse “Bu gruba ekle”ye basın. Puan yüksekse benzerlik fazla${g.esik ? ` (otomatik birleştirme eşiği ${g.esik.toFixed(2)})` : ""}.</p>
+      ${g.oneriler.map(s => `<div class="oneri">
+          <div class="oturum-ust"><span class="tarih">${s.id}</span><span class="puan">${s.puan.toFixed(3)}</span>
+            ${s.onayli ? `<span class="rozet onay">✓ onaylı</span>` : ""}
+            <div class="sag"><button class="btn kucuk" data-birlestir="${s.id}">Bu gruba ekle</button>
+            <button class="btn kucuk" data-git="${s.id}">Aç</button></div></div>
+          ${s.oturumlar.map(o => oturumHTML(o, s.id, true)).join("")}</div>`).join("") || `<p>Öneri yok.</p>`}
+    </div>`;
+  $("#ana").scrollTop = 0;
+}
+
+async function yenile(gid) { await listeyiYukle(); if (gid && gruplar.some(g => g.id === gid)) await grubuAc(gid); }
+
+function sonraki(yon = 1) {
+  const l = gorunenler(); if (!l.length) return;
+  const i = l.findIndex(g => g.id === aktif);
+  const n = l[Math.min(l.length - 1, Math.max(0, i + yon))];
+  if (n) { grubuAc(n.id); document.querySelector(`[data-g="${n.id}"]`)?.scrollIntoView({ block: "nearest" }); }
+}
+
+async function onayla() {
+  const g = gruplar.find(x => x.id === aktif); if (!g) return;
+  const l = gorunenler(); const i = l.findIndex(x => x.id === aktif);
+  await islem({ tur: g.onayli ? "onay_kaldir" : "onayla", grup: aktif });
+  bildir(g.onayli ? "Onay kaldırıldı" : "Onaylandı");
+  await listeyiYukle();
+  const yeni = gorunenler();
+  let hedef;
+  if (g.onayli) hedef = aktif;
+  else { const j = yeni.findIndex(x => x.id === aktif); hedef = (j >= 0 ? yeni[j + 1] : yeni[Math.min(i, yeni.length - 1)])?.id; }
+  if (hedef) grubuAc(hedef); else $("#ana").innerHTML = `<div class="bos">Bu listede kontrol edilecek grup kalmadı. 🎉</div>`;
+}
+
+document.addEventListener("click", async e => {
+  const t = e.target.closest("[data-f],[data-g],[data-buyuk],[data-bol],[data-ayir],[data-tasi],[data-birlestir],[data-git],#onay,#lightbox");
+  if (!t) return;
+  const d = t.dataset;
+  if (t.id === "lightbox") { t.style.display = "none"; return; }
+  if (t.id === "onay") return onayla();
+  if (d.f) { filtre = d.f; return listeyiYukle(); }
+  if (d.g) return grubuAc(d.g);
+  if (d.git) return grubuAc(d.git);
+  if (d.bol) {
+    if (!confirm("Bu oturum bu fotoğraftan itibaren ikiye bölünsün mü? (Ayrılan kısım yeni bir grup olur)")) return;
+    const r = await islem({ tur: "bol", oturum: d.bol, foto: d.foto }); bildir(`Bölündü → ${r.yeni_grup}`); return yenile(aktif);
+  }
+  if (d.ayir) { const r = await islem({ tur: "ayir", oturum: d.ayir }); bildir(`Ayrıldı → ${r.yeni_grup}`); return yenile(aktif); }
+  if (d.tasi) {
+    const h = prompt("Hangi gruba taşınsın? (ör. G00042 ya da 42)"); if (!h) return;
+    const r = await islem({ tur: "tasi", oturum: d.tasi, hedef: h }); bildir(`${r.hedef} grubuna taşındı`); return yenile(aktif);
+  }
+  if (d.birlestir) { await islem({ tur: "birlestir", grup: aktif, kaynak: d.birlestir }); bildir("Eklendi"); return yenile(aktif); }
+  if (d.buyuk) { $("#lb-img").src = "/buyuk/" + d.buyuk + ".jpg"; $("#lightbox").style.display = "flex"; }
+});
+
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") return;
+  if (e.key === "Escape") $("#lightbox").style.display = "none";
+  else if (e.key === "Enter") { e.preventDefault(); onayla(); }
+  else if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); sonraki(1); }
+  else if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); sonraki(-1); }
+});
+
+listeyiYukle().then(() => { const l = gorunenler(); if (l.length) grubuAc(l[0].id); });
+</script>
+</body>
+</html>

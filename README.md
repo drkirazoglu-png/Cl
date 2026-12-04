@@ -71,3 +71,9 @@ python -m pytest -q
 - Şimdilik yalnızca metin mesajları işlenir. Fotoğraf, ses ve benzeri mesajlara bilgilendirme cevabı gönderilir.
 - WhatsApp kuralı: kullanıcı son 24 saat içinde size yazmadıysa serbest metin gönderemezsiniz (template gerekir).
   Bot yalnızca gelen mesajlara cevap verdiği için bu sorun yaratmaz.
+
+---
+
+## Diğer araçlar
+
+- [`hasta-grupla/`](hasta-grupla/): hasta fotoğraflarını vücut benzerliği ve çekim saatine göre hasta bazında gruplar (Windows, tamamen yerel).
